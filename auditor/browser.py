@@ -14,7 +14,9 @@ that, so rendering 25 pages does not download the same files 25 times.
 
 from __future__ import annotations
 
+
 import os
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -181,19 +183,19 @@ class LockedBrowser:
             except (PlaywrightTimeout, PlaywrightError) as exc:
                 return RenderResult(url, url, None, None, None, error=_short(exc))
             try:
-                # Ask the document itself: Playwright's load-state tracking stalls after a
-                # cancelled navigation, which would cost the full timeout on such pages.
-                page.wait_for_function("document.readyState !== 'loading'", timeout=self.nav_timeout_ms)
-            except PlaywrightTimeout:
-                pass
-            try:
-                page.wait_for_load_state("networkidle", timeout=self.settle_ms)
-            except PlaywrightTimeout:
-                pass  # busy pages (analytics, polling) never go idle; use what has rendered
-            if page.url.startswith("chrome-error://"):
-                return RenderResult(url, page.url, resp.status if resp else None, None, None,
-                                    error="browser showed an error page instead of the site")
-            html, text, alts = self._snapshot(page)
+                self._wait_until_parsed(page)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=self.settle_ms)
+                except PlaywrightTimeout:
+                    pass  # busy pages (analytics, polling) never go idle; use what has rendered
+                if page.url.startswith("chrome-error://"):
+                    return RenderResult(url, page.url, resp.status if resp else None, None, None,
+                                        error="browser showed an error page instead of the site")
+                html, text, alts = self._snapshot(page)
+            except PlaywrightError as exc:
+                # One page the browser cannot handle must not stop the audit: the crawler keeps
+                # its raw HTML and records the render error.
+                return RenderResult(url, page.url, resp.status if resp else None, None, None, error=_short(exc))
             return RenderResult(
                 url=url,
                 final_url=page.url,
@@ -204,6 +206,23 @@ class LockedBrowser:
             )
         finally:
             context.close()
+
+    def _wait_until_parsed(self, page) -> None:
+        """Wait until the document has been parsed (readyState is no longer 'loading').
+
+        Asks the document itself: Playwright's load-state tracking stalls after a cancelled
+        navigation. Polls with evaluate() rather than wait_for_function(), which compiles its
+        predicate inside the page and is refused by sites whose Content-Security-Policy
+        forbids 'unsafe-eval'.
+        """
+        deadline = time.monotonic() + self.nav_timeout_ms / 1000
+        while time.monotonic() < deadline:
+            try:
+                if page.evaluate("document.readyState") != "loading":
+                    return
+            except PlaywrightError:
+                pass  # the context is being replaced (a navigation); ask again
+            page.wait_for_timeout(100)
 
     @staticmethod
     def _snapshot(page) -> tuple[str | None, str | None, list[dict[str, str]]]:

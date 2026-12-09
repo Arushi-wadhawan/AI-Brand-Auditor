@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import re
+from collections import Counter
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 from typing import Any
 
 from auditor import config
@@ -92,3 +95,76 @@ def assign_ids(findings: list[Finding]) -> list[Finding]:
         counters[f.area] = counters.get(f.area, 0) + 1
         f.finding_id = f"{f.area}-{counters[f.area]:03d}"
     return findings
+
+
+def html_of(page: Page) -> str:
+    """The page as a browser shows it (rendered), else as served."""
+    return page.rendered_html or page.raw_html or ""
+
+
+def text_of(page: Page) -> str:
+    return page.rendered_text if page.rendered_text is not None else page.raw_text
+
+
+def ok_pages(ctx: CheckContext) -> list[Page]:
+    """Status 200 HTML pages: the content pages the Understand and Cite checks judge."""
+    return [p for p in ctx.live_pages() if p.status == 200]
+
+
+_WORD = re.compile(r"\w+", re.UNICODE)
+
+
+def same_text(a: Page, b: Page, threshold: float = 0.9) -> bool:
+    """Two URLs serving the same page (e.g. /homepage and /): their words overlap almost fully."""
+    wa = Counter(w.lower() for w in _WORD.findall(text_of(a)))
+    wb = Counter(w.lower() for w in _WORD.findall(text_of(b)))
+    if not wa or not wb:
+        return False
+    common = sum((wa & wb).values())
+    return min(common / sum(wa.values()), common / sum(wb.values())) >= threshold
+
+
+def canonical_elsewhere(page: Page) -> str | None:
+    """The canonical URL the page declares, if it is a different URL (scheme, host or path)."""
+    from auditor import html_text
+
+    found = html_text.canonicals_in(page.raw_html, page.final_url)
+    if len(found) != 1:
+        return None
+
+    def key(u: str) -> tuple[str, str, str]:
+        parts = urlsplit(u)
+        return parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/") or "/"
+
+    return found[0] if key(found[0]) != key(page.final_url) else None
+
+
+# The page is the root of a blog or news section (/blog, /insights, /blogs/news): an index or
+# a landing page. Articles have a slug after it.
+_SECTION_ROOT = re.compile(r"/(blogs?|news|articles?|insights|stories|journal|posts?|resources|guides?)/?$", re.I)
+
+
+def is_listing_page(page: Page) -> bool:
+    """A blog index or similar list of entries, not one article.
+
+    Generic signal: the page links to three or more pages one level below its own path
+    (/blog -> /blog/a, /blog/b, /blog/c), or its JSON-LD says it is a list.
+    """
+    from auditor import html_text
+    from auditor.checks import jsonld_util
+
+    top = {t.lower() for t in html_text.jsonld_main_types(page.jsonld)}
+    if top & jsonld_util.ARTICLE_TYPES:
+        return False
+    if top & {"blog", "collectionpage", "itemlist"}:
+        return True
+    if _SECTION_ROOT.search(urlsplit(page.final_url).path.removesuffix(".html")):
+        return True
+    base = urlsplit(page.final_url).path.rstrip("/") + "/"
+    children = {
+        urlsplit(u).path.rstrip("/")
+        for u in html_text.extract_links(html_of(page), page.final_url)
+        if html_text.same_site(u, page.final_url) and urlsplit(u).path.startswith(base)
+        and len(urlsplit(u).path.rstrip("/")) > len(base)
+    }
+    return len(children) >= 3

@@ -112,6 +112,7 @@ class RunLog(BaseModel):
     robots: dict[str, Any] = Field(default_factory=dict)
     sitemap: dict[str, Any] = Field(default_factory=dict)
     crawl_skipped: list[dict[str, str]] = Field(default_factory=list)
+    page_types: dict[str, int] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
 
     def all_methods_read_only(self) -> bool:

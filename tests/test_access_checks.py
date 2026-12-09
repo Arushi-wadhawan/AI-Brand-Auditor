@@ -12,6 +12,7 @@ from auditor import pipeline
 from auditor.browser import LockedBrowser
 from auditor.checks import access
 from auditor.checks.base import CheckContext
+from auditor.checks.registry import ACCESS_CHECKS
 from auditor.models import Page, RunLog
 from auditor.robots import Robots
 from tests.conftest import methods_seen, user_agents_seen
@@ -35,7 +36,7 @@ def _by_check(findings):
 
 @pytest.mark.browser
 def test_faulty_site_findings(site, client, browser, httpserver):
-    audit = pipeline.run_audit(site, 10, "demo", client, browser)
+    audit = pipeline.run_audit(site, 20, "full", client, browser)
     found = _by_check(audit.findings)
     path = lambda url: url.replace(site, "")  # noqa: E731
 
@@ -47,7 +48,8 @@ def test_faulty_site_findings(site, client, browser, httpserver):
     assert gpt.url == site + "/robots.txt"
     assert gpt.observed["blocked_count"] == gpt.observed["pages_checked"]
     assert gpt.severity == 2  # training crawler
-    assert {path(u) for u in robots_f["CCBot"].observed["blocked_urls"]} == {"/products/steel-kettle"}
+    assert {path(u) for u in robots_f["CCBot"].observed["blocked_urls"]} == {
+        "/products/steel-kettle", "/products/glass-kettle", "/products/copper-kettle"}
 
     # fetch_as_agent: PerplexityBot gets 403, ClaudeBot a challenge page; the rest get the page
     fetch_f = {f.observed["agent"]: f for f in found["fetch_as_agent"]}
@@ -81,12 +83,15 @@ def test_faulty_site_findings(site, client, browser, httpserver):
     # sitemap: one finding listing exactly the crawled pages the sitemap leaves out
     (sm,) = found["sitemap"]
     assert sm.observed["problem"] == "key_pages_missing"
-    assert {path(u) for u in sm.observed["missing"]} == {"/pricing", "/about", "/js-only", "/faq", "/noindex-page"}
+    assert {path(u) for u in sm.observed["missing"]} == {"/about", "/js-only", "/faq", "/noindex-page"}
+    assert sm.observed["skipped_canonical_elsewhere"] == 2  # /pricing and /blog/second-post
 
     # Nothing else, numbered per area, and the run stayed read-only
-    assert set(found) == {"robots_ai_agents", "fetch_as_agent", "js_dependency", "robots_meta", "sitemap"}
+    assert set(found) & set(ACCESS_CHECKS) == set(ACCESS_CHECKS)
+    access_ids = [f.finding_id for f in audit.findings if f.check in ACCESS_CHECKS]
+    assert all(re.fullmatch(r"access-\d{3}", i) for i in access_ids)
     ids = [f.finding_id for f in audit.findings]
-    assert len(ids) == len(set(ids)) and all(re.fullmatch(r"access-\d{3}", i) for i in ids)
+    assert len(ids) == len(set(ids))
     assert all(m in ("GET", "HEAD") for m, _ in methods_seen(httpserver))
     assert audit.log.all_methods_read_only()
     assert audit.log.llms_txt["present"] is False and audit.log.llms_txt["status"] == 404
@@ -96,7 +101,7 @@ def test_faulty_site_findings(site, client, browser, httpserver):
 
 
 @pytest.mark.browser
-def test_clean_site_has_no_access_findings(clean_site, client, browser, httpserver):
+def test_clean_site_has_no_findings_at_all(clean_site, client, browser, httpserver):
     audit = pipeline.run_audit(clean_site, 10, "demo", client, browser)
     assert len(audit.crawl.pages) == 5
     assert audit.findings == [], [f"{f.check}: {f.evidence}" for f in audit.findings]
@@ -201,4 +206,10 @@ def test_incomplete_sitemap_is_not_judged():
 def test_sitemap_match_ignores_www_scheme_and_trailing_slash():
     pages = [_page("https://www.e.com/about/"), _page("https://e.com/")]
     ctx = _ctx(pages, sitemap_urls=["http://e.com/about", "https://e.com"])
+    assert access.sitemap(ctx) == []
+
+
+def test_sitemap_ignores_pages_that_name_another_canonical():
+    alias = _page("https://e.com/homepage", raw_html='<link rel="canonical" href="https://e.com/">')
+    ctx = _ctx([_page("https://e.com/"), alias], sitemap_urls=["https://e.com/"])
     assert access.sitemap(ctx) == []

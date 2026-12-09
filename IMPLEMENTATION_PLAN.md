@@ -76,8 +76,8 @@ Each finding type has one handoff template, a default severity and an effort, wh
 | 5 | `sitemap_gap` | `sitemap` | access | 2 | 1 | short | sitemap exists and lists the key pages |
 | 6 | `structured_data_missing` | `jsonld` | understand | 2 | 3 | full: JSON-LD block built from page facts | the required type parses with required properties |
 | 7 | `meta_heading_issue` | `meta_headings` | understand | 1 | 2 | short | one title, one description, one H1, ordered headings |
-| 8 | `no_price_in_text` | `facts_in_text` + `facts_numeric` | cite | 2 | 2 | full: where to put the price and spec in HTML text | a price/spec regex matches the page text |
-| 9 | `canonical_issue` | `canonical` | cite | 2 | 1 | short | canonical present and points to itself |
+| 8 | `no_price_in_text` | `facts_in_text` + `facts_numeric` | cite | 2 | 2 | full: where to put the price and spec in HTML text | a price regex matches the page text (specs are recorded, not required) |
+| 9 | `canonical_issue` | `canonical` | cite | 2 | 1 | short | one canonical, pointing to itself or to a working page of the same site |
 | 10 | `author_date_missing` | `author_date` | cite | 1 | 2 | short | author or organisation and a date in text or JSON-LD |
 | 11 | `entity_details_missing` | `entity_details` | cite | 2 | 2 | short | name, address, `sameAs` links present |
 | 12 | `brand_unclear` | brand clarity | understand | 3 | 2 | short, with LLM draft of a 2-sentence summary | the task can state what, to whom, where |

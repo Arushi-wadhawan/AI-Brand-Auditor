@@ -65,6 +65,17 @@ def extract_links(html: str, base_url: str) -> list[str]:
     return out
 
 
+def canonicals_in(html: str, base_url: str) -> list[str]:
+    """Absolute URLs of every <link rel="canonical"> in the HTML."""
+    out = []
+    for link in soup_of(html).find_all("link", href=True):
+        rel = link.get("rel") or []
+        rels = rel if isinstance(rel, list) else str(rel).split()
+        if any(r.lower() == "canonical" for r in rels):
+            out.append(urljoin(base_url, link["href"].strip()))
+    return out
+
+
 def extract_jsonld(html: str) -> tuple[list[Any], list[str]]:
     """Parsed JSON-LD blocks and parse errors (kept as evidence for the Day 3 check)."""
     objects: list[Any] = []

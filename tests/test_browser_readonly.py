@@ -45,3 +45,12 @@ def test_each_render_starts_without_cookies(site, httpserver):
         browser.render(site + "/set-cookie")
         second = browser.render(site + "/echo-cookie")
     assert second.text.strip() == ""
+
+
+def test_renders_page_with_strict_content_security_policy(site):
+    # Regression: wait_for_function evaluates its predicate inside the page, which a
+    # policy without 'unsafe-eval' refuses; the render then failed for the whole audit.
+    with LockedBrowser(settle_ms=300) as b:
+        rr = b.render(site + "/csp/strict")
+    assert rr.error is None, rr.error
+    assert "written by script under a strict policy" in rr.text

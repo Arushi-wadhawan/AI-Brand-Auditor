@@ -73,3 +73,29 @@ def latest_run(runs_root: Path, site: str) -> Path | None:
     site_dir = runs_root / site_slug(site)
     runs = sorted(d for d in site_dir.glob("*") if (d / "pages.json").exists()) if site_dir.exists() else []
     return runs[-1] if runs else None
+
+
+def load_run_log(run_dir: Path) -> RunLog:
+    return RunLog.model_validate(json.loads((run_dir / "run_log.json").read_text(encoding="utf-8")))
+
+
+def load_context(run_dir: Path):
+    """A saved run as a CheckContext, for running checks again without the network.
+
+    client is None, so checks that must fetch (fetch_as_agent) record a skip instead.
+    """
+    from auditor.checks.base import CheckContext
+    from auditor.crawler import origin_of
+    from auditor.robots import Robots
+
+    log = load_run_log(run_dir)
+    urls_file = run_dir / "sitemap_urls.json"
+    return CheckContext(
+        origin=origin_of(log.start_url),
+        pages=load_pages(run_dir),
+        robots=Robots.from_summary(log.robots),
+        sitemap=log.sitemap,
+        sitemap_urls=json.loads(urls_file.read_text(encoding="utf-8")) if urls_file.exists() else [],
+        run_log=log,
+        client=None,
+    )

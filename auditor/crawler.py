@@ -251,6 +251,11 @@ def _type_page(page: Page) -> None:
     page.jsonld, page.jsonld_errors = objects, errors
     page.jsonld_types = html_text.jsonld_types(objects)
     html = page.rendered_html or page.raw_html
+    if page_types.is_home(page.url):
+        # We asked for the home page: it stays home even when it redirects to /international,
+        # /en-gb/ or /store, which the URL rules would not recognise.
+        page.page_type = "home"
+        return
     page.page_type = page_types.classify(
         page.final_url,
         html_text.jsonld_main_types(objects),

@@ -21,7 +21,7 @@ _JSONLD_MAP = [
 _LOCALE_HOME = re.compile(r"^/[a-z]{2}([-_][a-z]{2})?(\.html?|/|/index\.html?|/home(\.html?)?)?$")
 
 _PATH_RULES = [
-    (re.compile(r"(^|/)(pricing|plans?|prices?|subscriptions?|tariffs?)(/|$)"), "pricing"),
+    (re.compile(r"(^|/)(pricing|plans|prices?|subscriptions?|tariffs?)(/|$)"), "pricing"),
     (re.compile(r"(^|/)(faqs?|frequently-asked-questions|help-?cent(er|re)|support/faq)(/|$)"), "faq"),
     (re.compile(r"(^|/)(about(-us)?|contact(-us|-form|-page)?|company|our-story|who-we-are|team|careers)(/|$)"), "about"),
     (re.compile(r"(^|/)(blogs?|news|articles?|insights|stories|journal|posts?|resources|guides?)(/|$)"), "blog"),

@@ -22,7 +22,7 @@ def browser():
 
 def test_crawl_fixture_site(site, client, browser, httpserver, tmp_path):
     events = []
-    result = crawl(site + "/", 10, client, browser, on_event=events.append)
+    result = crawl(site + "/", 20, client, browser, on_event=events.append)
     by_path = {p.final_url.replace(site, ""): p for p in result.pages}
 
     # Selection: home first, varied types, robots and non-page links respected

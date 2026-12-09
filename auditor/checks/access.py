@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 
 from auditor import config, html_text
-from auditor.checks.base import CheckContext, new_finding, sha256_text
+from auditor.checks.base import CheckContext, canonical_elsewhere, new_finding, sha256_text
 from auditor.crawler import now_iso
 from auditor.models import Finding, Page
 
@@ -332,7 +332,10 @@ def sitemap(ctx: CheckContext) -> list[Finding]:
         ctx.run_log.notes.append("sitemap: too large to read fully, so key pages were not checked against it")
         return []
     listed = {_compare_key(u) for u in ctx.sitemap_urls}
-    key_pages = [p for p in ctx.live_pages() if p.status == 200]
+    ok = [p for p in ctx.live_pages() if p.status == 200]
+    # A page that names another URL as canonical asks for that URL to be indexed; the
+    # sitemap should list the canonical URL, not this one.
+    key_pages = [p for p in ok if not canonical_elsewhere(p)]
     missing = [p.final_url for p in key_pages
                if _compare_key(p.final_url) not in listed and _compare_key(p.url) not in listed]
     if not missing:
@@ -342,6 +345,7 @@ def sitemap(ctx: CheckContext) -> list[Finding]:
         where,
         f"{len(missing)} of {len(key_pages)} crawled pages are not in the sitemap, e.g. {missing[0]}",
         {"problem": "key_pages_missing", "missing": missing, "pages_checked": len(key_pages),
+         "skipped_canonical_elsewhere": len(ok) - len(key_pages),
          "sitemap_url_count": info.get("url_count")},
         fetched_at=info.get("fetched_at"),
     )]

@@ -67,23 +67,24 @@ def _site_handler(base: str, clean: bool):
         headers = {}
         if not clean and path == "/faq":  # planted fault for robots_meta, in a header
             headers["X-Robots-Tag"] = "googlebot: nosnippet"
+        if path.startswith("/csp/"):  # scripts only from this site, and no eval
+            headers["Content-Security-Policy"] = "script-src 'self'"
         return Response(body, mimetype=mimetype, headers=headers)
 
     return handler
 
 
 def _file_for(path: str, clean: bool) -> Path | None:
-    if clean:
-        own = {"/": "index.html", "/robots.txt": "robots.txt", "/sitemap.xml": "sitemap.xml", "/llms.txt": "llms.txt"}
-        if path in own:
-            return CLEAN_DIR / own[path]
-    if path in ("/", "/en"):  # /en serves the home page again, like many locale sites
-        file = SITE_DIR / "index.html"
+    root = CLEAN_DIR if clean else SITE_DIR
+    if path == "/" or (path == "/en" and not clean):  # /en serves the home page again, like many locale sites
+        file = root / "index.html"
     elif Path(path).suffix:  # robots.txt, sitemap.xml, static/site.js ...
-        file = SITE_DIR / path.lstrip("/")
+        file = root / path.lstrip("/")
     else:
-        file = SITE_DIR / (path.lstrip("/") + ".html")
-    return file if file.is_file() and CLEAN_DIR not in file.parents else None
+        file = root / (path.lstrip("/") + ".html")
+    if not file.is_file() or (not clean and CLEAN_DIR in file.parents):
+        return None
+    return file
 
 
 @pytest.fixture(scope="session")

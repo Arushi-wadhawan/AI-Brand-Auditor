@@ -3,9 +3,12 @@
     python audit.py https://example.com            # full mode, up to 25 pages
     python audit.py https://example.com --demo     # demo mode, up to 10 pages
 
-Runs the crawl and the technical checks built so far (Day 2: Access) and writes
-pages.json, findings.json and run_log.json. AI analysis, recommendations and
---recheck arrive on later days.
+    # Run checks again on the latest saved run of a site, offline (no requests):
+    python audit.py https://example.com --check canonical
+    python audit.py https://example.com --check jsonld,meta_headings --page https://example.com/about
+
+Runs the crawl and the 13 technical checks and writes pages.json, findings.json and
+run_log.json. AI analysis, recommendations and --recheck arrive on later days.
 """
 
 from __future__ import annotations
@@ -16,8 +19,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from auditor import config, pipeline
+from auditor import config, pipeline, store
 from auditor.browser import LockedBrowser
+from auditor.checks.registry import CHECKS, run_checks
 from auditor.safe_client import SafeClient
 
 
@@ -74,6 +78,29 @@ def _print_summary(audit: pipeline.AuditResult, run_dir: Path) -> None:
     print(f"\nSaved to      : {run_dir}")
 
 
+def check_saved_run(url: str, checks: list[str], page: str | None, runs_root: Path, run_dir: Path | None) -> int:
+    """Run named checks on a saved run, without the network. Nothing is written."""
+    run_dir = run_dir or store.latest_run(runs_root, pipeline.normalise_start(url))
+    if run_dir is None:
+        print(f"No saved run for {url} under {runs_root}. Run an audit first.", file=sys.stderr)
+        return 2
+    ctx = store.load_context(run_dir)
+    try:
+        findings = run_checks(ctx, names=checks, url=page)
+    except (KeyError, LookupError) as exc:
+        print(exc.args[0], file=sys.stderr)
+        return 2
+    print(f"Run           : {run_dir}")
+    print(f"Checks        : {', '.join(checks)}" + (f" on {page}" if page else f" on {len(ctx.pages)} pages"))
+    print(f"Findings      : {len(findings)}")
+    for f in findings:
+        print(f"  {f.finding_id}  sev {f.severity}  {f.check:<17} {f.url}")
+        print(f"      {f.evidence[:200]}")
+    for note in ctx.run_log.notes:
+        print(f"Note          : {note}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Read-only AI visibility audit.")
     parser.add_argument("url", help="site to audit, e.g. https://example.com")
@@ -82,7 +109,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs-dir", default="runs", type=Path, help="where run folders are written")
     parser.add_argument("--events", type=Path, help="append progress events as JSON lines to this file")
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--check", help=f"run these checks (comma-separated) on the latest saved run, "
+                                         f"offline. Known: {', '.join(CHECKS)}")
+    parser.add_argument("--page", help="with --check: only this crawled URL")
+    parser.add_argument("--run", type=Path, help="with --check: this run folder instead of the latest")
     args = parser.parse_args(argv)
+    if args.check:
+        names = [c.strip() for c in args.check.split(",") if c.strip()]
+        return check_saved_run(args.url, names, args.page, args.runs_dir, args.run)
+    if args.page or args.run:
+        parser.error("--page and --run go with --check")
     run(args.url, args.demo, args.runs_dir, args.events, args.quiet)
     return 0
 

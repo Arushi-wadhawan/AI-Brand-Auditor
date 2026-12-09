@@ -8,11 +8,19 @@ See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the design and the seve
 
 ## Status
 
-Day 2 of 7: read-only HTTP client, locked-down browser, crawler with raw and
-rendered text and page types, and the five Access checks (AI crawlers in
-robots.txt, fetching as AI agents, JavaScript-only content, noindex/nosnippet,
-sitemap). `llms.txt` is recorded for information only. `audit.py` writes
-`pages.json`, `findings.json` and `run_log.json`.
+Day 3 of 7: read-only HTTP client, locked-down browser, crawler with raw and
+rendered text and page types, and all 13 technical checks:
+
+- Access: AI crawlers in robots.txt, fetching as AI agents, JavaScript-only
+  content, noindex/nosnippet, sitemap
+- Understand: JSON-LD per page type, titles/descriptions/headings, page types
+- Cite: price in page text, canonical, author and date, brand entity details
+
+`llms.txt` is recorded for information only. `audit.py` writes `pages.json`,
+`findings.json` and `run_log.json`. Any check can be run again on a saved run,
+offline, for the whole crawl or one page:
+
+    python audit.py https://example.com --check canonical,jsonld --page https://example.com/about
 
 ## Read-only guarantee
 
