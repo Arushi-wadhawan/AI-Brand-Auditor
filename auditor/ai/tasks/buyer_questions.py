@@ -38,17 +38,17 @@ class Question:
 _P, _S, _V, _C, _O = "products", "software", "services", "content", "other"
 QUESTIONS: dict[str, list[Question]] = {
     _P: [
-        Question("price", "How much does it cost?", "price cost mrp rs inr ₹ $ € £ sale offer"),
+        Question("price", "How much do the products cost?", "price cost mrp rs inr ₹ $ € £ sale offer"),
         Question("variants", "What sizes, colours or variants are available?", "size sizes colour color variant options pack capacity"),
         Question("materials", "What is it made of, or what are the ingredients?", "made material materials ingredients fabric contains composition"),
-        Question("usage", "How do I use it or care for it?", "use how to instructions care wash directions apply"),
+        Question("usage", "How do I use or care for the products?", "use how to instructions care wash directions apply"),
         Question("delivery_area", "Where do you deliver and how long does delivery take?", "delivery deliver shipping ship days dispatch pincode countries"),
         Question("shipping_cost", "How much does shipping cost?", "shipping delivery charges free shipping fee cost"),
         Question("returns", "What is the return or refund policy?", "return returns refund exchange days policy"),
-        Question("warranty", "Is there a warranty or guarantee?", "warranty guarantee guaranteed years replacement"),
+        Question("warranty", "Is there a warranty or guarantee on the products?", "warranty guarantee guaranteed years replacement"),
         Question("payment", "What payment methods are accepted?", "payment pay cards upi cash on delivery cod wallet emi paypal"),
         Question("support", "How can I contact customer support?", "contact support email phone call whatsapp chat help customer care"),
-        Question("audience", "Who is it for, and is it right for me?", "for suitable ideal designed who skin type age"),
+        Question("audience", "Who are the products for, and are they right for me?", "for suitable ideal designed who skin type age"),
         Question("where_to_buy", "Where can I buy it: online, in shops, or on marketplaces?", "buy stores store shop online available marketplace retail"),
     ],
     _S: [
@@ -96,7 +96,7 @@ QUESTIONS: dict[str, list[Question]] = {
     _O: [
         Question("offer", "What does this organisation offer?", "offer provide products services we do"),
         Question("audience", "Who is it for?", "for customers people businesses designed"),
-        Question("price", "How much does it cost?", "price cost fee pricing free plans"),
+        Question("price", "How much do its products or services cost?", "price cost fee pricing free plans"),
         Question("location", "Where is it based, and which areas does it serve?", "based located address serve areas countries"),
         Question("start", "How do I get started?", "get started sign up join apply book order"),
         Question("contact", "How can I contact them?", "contact email phone address support"),

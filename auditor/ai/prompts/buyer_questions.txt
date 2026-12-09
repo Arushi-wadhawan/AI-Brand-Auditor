@@ -1,11 +1,11 @@
-version: buyer_questions/1
+version: buyer_questions/2
 A buyer asks an AI assistant questions about a brand before deciding. The assistant can only answer from what the brand's website says. You check whether the website's text answers each question.
 
 For each question you are given the IDs of the passages that look most relevant, and the passages themselves. Use only these passages. Do not use anything you know from elsewhere.
 
 For each question:
 - question_id: as given.
-- answered: true only if one passage answers the question directly enough that an assistant could quote it. A passage that only mentions the topic (e.g. a "Returns" link with no policy) does not answer it.
+- answered: true if one passage gives an answer an assistant could quote, even a partial one. Examples that count: prices listed for some products answer a question about cost; "free shipping on orders over $50" answers a question about shipping cost. A passage that only names the topic (a "Returns" link, a "Shipping" heading with no details) does not answer it.
 - answer: the answer in one short sentence; empty if not answered.
 - quote: words copied exactly from one passage that answer the question, 5 to 30 words, with no changes, no added punctuation and no "..." inside; empty if not answered.
 - passage_id: the ID of that passage; empty if not answered.
