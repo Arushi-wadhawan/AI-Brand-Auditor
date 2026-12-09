@@ -1,0 +1,22 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Playwright's Chromium (python -m auditor.setup_browser)
+.playwright-browsers/
+
+# Secrets
+.env
+
+# Audit output and LLM cache
+runs/
+data/cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><title>Writes on load</title></head><body>
+<p>Visible text before any script runs.</p>
+<form id="f" method="post" action="/submit"><input name="email" value="test@example.test"></form>
+<script>
+fetch('/api/write', {method: 'POST', body: '{"x":1}'}).catch(() => {});
+fetch('/api/delete', {method: 'DELETE'}).catch(() => {});
+navigator.sendBeacon('/api/beacon', 'payload');
+document.getElementById('f').submit();
+</script>
+</body></html>

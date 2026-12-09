@@ -1,0 +1,12 @@
+[project]
+name = "ai-visibility-audit"
+version = "0.1.0"
+description = "Read-only audit of how easily AI assistants can access, understand and cite a website."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "browser: test launches headless Chromium through Playwright",
+]
