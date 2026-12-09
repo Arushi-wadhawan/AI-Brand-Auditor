@@ -175,7 +175,7 @@ Temperature 0 makes repeats likely, not certain. Re-runs of a site give the same
 2. `passages.py`: split rendered text on block boundaries into ~80–150 word passages with IDs; BM25 index.
 3. `llm.py`: host lock, temperature 0, JSON mode, pydantic validation with one retry on invalid JSON, throttle and `retry-after` handling, cache (section 5.6).
 4. `grounding.py`: normalise whitespace and Unicode quotes on both sides, then require the quote to be a substring of the named passage. Failures are dropped and counted per task in `run_log.json`.
-5. `brand_clarity` (1 call), `buyer_questions` (1 call per page type: 12 questions + top BM25 passages each).
+5. `brand_clarity` (1 call), `buyer_questions` (12 questions picked by the business kind brand clarity reports; site-wide BM25, top 3 passages per question; 4 questions per call, so at most 3 calls).
 6. Tests: a fabricated quote is dropped and counted; a wrong passage ID is dropped; a cache hit makes no API call; a quota error marks the AI stage partial without failing the run.
 
 **Done when:** ungrounded findings are dropped and counted on a real run.

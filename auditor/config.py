@@ -86,7 +86,33 @@ JS_TEXT_COVERAGE_MIN = 0.30  # spec: finding when raw HTML holds under 30% of re
 JS_MIN_RENDERED_WORDS = 50  # pages with less rendered text are too small to judge
 MAX_AGENT_KEY_PAGES = 3
 
-# LLM (Day 4)
+# LLM (Day 4). Key and model come from .env; nothing else here is secret.
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-AUDIT_MODEL = os.getenv("AUDIT_MODEL", "")
+# openai/gpt-oss-120b: supports strict json_schema output (constrained decoding).
+# Groq free-tier limits for it (console.groq.com/docs/rate-limits, Dec 2026):
+# 30 requests/min, 1,000 requests/day, 8,000 tokens/min, 200,000 tokens/day.
+# Tokens per minute is the limit a full audit reaches first, so calls are spaced by tokens.
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+AUDIT_MODEL = os.getenv("AUDIT_MODEL", "") or DEFAULT_MODEL
 LLM_ALLOWED_HOST = "api.groq.com"
+LLM_BASE_URL = f"https://{LLM_ALLOWED_HOST}"
+LLM_REQUESTS_PER_MIN = int(os.getenv("AUDIT_LLM_RPM", "30"))
+LLM_TOKENS_PER_MIN = int(os.getenv("AUDIT_LLM_TPM", "8000"))
+LLM_MAX_OUTPUT_TOKENS = 2000  # answer plus the model's reasoning
+LLM_REASONING_EFFORT = "low"  # gpt-oss reasons before answering; low keeps tokens down
+LLM_TIMEOUT_S = 60.0
+LLM_RETRIES_ON_429 = 2
+LLM_MAX_WAIT_ON_429_S = 65.0  # a longer Retry-After means the daily quota is gone
+LLM_CACHE_DIR = Path(os.getenv("AUDIT_LLM_CACHE", str(PROJECT_ROOT / "data" / "cache")))
+# 1 = never call the API; a cache miss fails the AI stage instead (tests and CI).
+LLM_OFFLINE = os.getenv("AUDIT_LLM_OFFLINE", "") == "1"
+
+# Passages (Day 4)
+PASSAGE_MIN_WORDS = 80
+PASSAGE_MAX_WORDS = 150
+BOILERPLATE_SHARE = 0.5  # a passage on at least half the pages (menus, footers) is kept once
+
+# AI tasks
+BRAND_CLARITY_MAX_PASSAGES = 12
+BUYER_QUESTIONS_PER_CALL = 4
+BUYER_PASSAGES_PER_QUESTION = 3

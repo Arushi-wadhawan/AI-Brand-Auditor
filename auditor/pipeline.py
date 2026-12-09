@@ -1,6 +1,7 @@
 """The audit stages in order. audit.py and the tests both run this.
 
-Day 2: crawl -> technical checks (Access). Later days add the other stages.
+crawl -> 13 technical checks -> passages and AI tasks (brand clarity, buyer questions).
+Later days add the other AI tasks, recommendations and the handoff.
 """
 
 from __future__ import annotations
@@ -11,8 +12,10 @@ from pathlib import Path
 from typing import Callable
 
 from auditor import store
+from auditor.ai.llm import LLM
+from auditor.ai.stage import AIStageResult, run_ai_stage
 from auditor.browser import LockedBrowser
-from auditor.checks.base import CheckContext
+from auditor.checks.base import CheckContext, assign_ids
 from auditor.checks.registry import run_checks
 from auditor.crawler import CrawlResult, crawl, normalise_start, now_iso
 from auditor.models import Finding, RunLog
@@ -27,6 +30,8 @@ class AuditResult:
     findings: list[Finding]
     log: RunLog
     started: datetime
+    ai: AIStageResult | None = None
+    llm: LLM | None = None
 
 
 def run_audit(
@@ -36,7 +41,9 @@ def run_audit(
     client: SafeClient,
     browser: LockedBrowser,
     on_event: EventSink | None = None,
+    llm: LLM | None = None,
 ) -> AuditResult:
+    """llm=None runs the technical stages only (the tests, and audit.py --no-ai)."""
     emit = on_event or (lambda e: None)
     start_url = normalise_start(url)
     started = datetime.now()
@@ -58,6 +65,11 @@ def run_audit(
     )
     findings = run_checks(ctx, on_event=emit)
 
+    ai = None
+    if llm is not None:
+        ai = run_ai_stage(result.pages, log, llm, emit)
+        findings = assign_ids(findings + ai.findings)
+
     # Counted last, so the AI-agent fetches and llms.txt are included.
     log.site_requests = client.request_counts
     log.browser_requests = browser.request_counts
@@ -65,12 +77,15 @@ def run_audit(
     log.browser_skipped_resources = browser.skipped_resources
     log.browser_asset_cache_hits = browser.asset_cache_hits
     log.finished_at = now_iso()
-    return AuditResult(result, findings, log, started)
+    return AuditResult(result, findings, log, started, ai, llm)
 
 
 def save(audit: AuditResult, runs_root: Path) -> Path:
     run_dir = store.new_run_dir(runs_root, audit.crawl.origin, audit.started)
     store.save_crawl(run_dir, audit.crawl)
     store.save_findings(run_dir, audit.findings)
+    if audit.ai is not None:
+        store.save_passages(run_dir, audit.ai.passages)
+        store.save_ai_outputs(run_dir, audit.ai.as_json(audit.llm))
     store.save_run_log(run_dir, audit.log)
     return run_dir

@@ -124,3 +124,17 @@ def methods_seen(httpserver) -> list[tuple[str, str]]:
 
 def user_agents_seen(httpserver) -> list[tuple[str, str]]:
     return [(req.headers.get("User-Agent", ""), req.path) for req, _ in httpserver.log]
+
+
+@pytest.fixture(autouse=True)
+def no_live_llm(monkeypatch, tmp_path):
+    """No test may reach the Groq API: no key, and a cache that starts empty.
+
+    An LLM built without a fake transport then fails with LLMUnavailable on its first call.
+    """
+    from auditor import config
+
+    monkeypatch.setattr(config, "GROQ_API_KEY", "")
+    monkeypatch.setattr(config, "LLM_CACHE_DIR", tmp_path / "llm_cache")
+    monkeypatch.setattr(config, "LLM_OFFLINE", False)
+    monkeypatch.delenv("GROQ_BASE_URL", raising=False)

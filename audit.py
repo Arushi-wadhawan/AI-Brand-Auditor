@@ -2,13 +2,19 @@
 
     python audit.py https://example.com            # full mode, up to 25 pages
     python audit.py https://example.com --demo     # demo mode, up to 10 pages
+    python audit.py https://example.com --no-ai    # technical checks only, no LLM calls
+
+    # Run the AI stage again on the latest saved run (no site requests; LLM calls or cache):
+    python audit.py https://example.com --ai-only
 
     # Run checks again on the latest saved run of a site, offline (no requests):
     python audit.py https://example.com --check canonical
     python audit.py https://example.com --check jsonld,meta_headings --page https://example.com/about
 
-Runs the crawl and the 13 technical checks and writes pages.json, findings.json and
-run_log.json. AI analysis, recommendations and --recheck arrive on later days.
+Runs the crawl, the 13 technical checks and the AI tasks (brand clarity, buyer questions),
+and writes pages.json, passages.json, findings.json, ai_outputs.json and run_log.json.
+The AI stage needs GROQ_API_KEY in .env; without it the run finishes with the stage
+marked partial. Recommendations, the handoff and --recheck arrive on later days.
 """
 
 from __future__ import annotations
@@ -20,6 +26,9 @@ from collections import Counter
 from pathlib import Path
 
 from auditor import config, pipeline, store
+from auditor.ai.llm import LLM
+from auditor.ai.stage import run_ai_stage
+from auditor.checks.base import assign_ids
 from auditor.browser import LockedBrowser
 from auditor.checks.registry import CHECKS, run_checks
 from auditor.safe_client import SafeClient
@@ -34,7 +43,8 @@ def _merge(*count_maps: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]:
     return out
 
 
-def run(url: str, demo: bool, runs_root: Path, events_file: Path | None = None, quiet: bool = False) -> Path:
+def run(url: str, demo: bool, runs_root: Path, events_file: Path | None = None, quiet: bool = False,
+        use_ai: bool = True) -> Path:
     max_pages = config.MAX_PAGES_DEMO if demo else config.MAX_PAGES_FULL
 
     def on_event(event: dict) -> None:
@@ -46,7 +56,10 @@ def run(url: str, demo: bool, runs_root: Path, events_file: Path | None = None, 
             print(f"[{event['stage']}] {count:>2}  {event['message']}", flush=True)
 
     with SafeClient() as client, LockedBrowser() as browser:
-        audit = pipeline.run_audit(url, max_pages, "demo" if demo else "full", client, browser, on_event)
+        audit = pipeline.run_audit(url, max_pages, "demo" if demo else "full", client, browser, on_event,
+                                   llm=LLM() if use_ai else None)
+    if not use_ai:
+        audit.log.notes.append("AI stage not run (--no-ai)")
     run_dir = pipeline.save(audit, runs_root)
     if not quiet:
         _print_summary(audit, run_dir)
@@ -73,9 +86,48 @@ def _print_summary(audit: pipeline.AuditResult, run_dir: Path) -> None:
     print(f"Findings      : {len(audit.findings)} {dict(Counter(f.area for f in audit.findings))}")
     for f in audit.findings:
         print(f"  {f.finding_id}  sev {f.severity}  {f.check:<17} {f.evidence[:110]}")
+    _print_ai(log)
     if log.notes:
         print("Notes         : " + " | ".join(log.notes))
     print(f"\nSaved to      : {run_dir}")
+
+
+def _print_ai(log) -> None:
+    if log.llm_model:
+        checked = sum(log.grounding_checked.values())
+        dropped = sum(log.grounding_drops.values())
+        print(f"LLM           : {log.llm_model}; {log.llm_calls} API calls, {log.llm_cache_hits} from cache, "
+              f"{log.llm_tokens} tokens (separate from site requests)")
+        print(f"Grounding     : {checked} quotes checked, {dropped} dropped {log.grounding_drops or ''}")
+    for stage in log.partial_stages:
+        print(f"PARTIAL       : {stage}")
+
+
+def rerun_ai(url: str, runs_root: Path, run_dir: Path | None) -> int:
+    """Run the AI stage again on a saved run and update that run's files. No site requests."""
+    run_dir = run_dir or store.latest_run(runs_root, pipeline.normalise_start(url))
+    if run_dir is None:
+        print(f"No saved run for {url} under {runs_root}. Run an audit first.", file=sys.stderr)
+        return 2
+    pages = store.load_pages(run_dir)
+    log = store.load_run_log(run_dir)
+    log.partial_stages = [s for s in log.partial_stages if not s.startswith("ai")]
+    log.notes = [n for n in log.notes if not n.startswith("AI stage not run")]
+    technical = [f for f in store.load_findings(run_dir) if f.source == "technical"]
+    llm = LLM()
+    ai = run_ai_stage(pages, log, llm, lambda e: print(f"[{e['stage']}] {e['message']}", flush=True))
+    findings = assign_ids(technical + ai.findings)
+    store.save_findings(run_dir, findings)
+    store.save_passages(run_dir, ai.passages)
+    store.save_ai_outputs(run_dir, ai.as_json(llm))
+    store.save_run_log(run_dir, log)
+    print(f"Run           : {run_dir}")
+    print(f"AI findings   : {len(ai.findings)}")
+    for f in findings:
+        if f.source == "ai":
+            print(f"  {f.finding_id}  sev {f.severity}  {f.check:<17} {f.evidence[:150]}")
+    _print_ai(log)
+    return 0
 
 
 def check_saved_run(url: str, checks: list[str], page: str | None, runs_root: Path, run_dir: Path | None) -> int:
@@ -112,14 +164,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", help=f"run these checks (comma-separated) on the latest saved run, "
                                          f"offline. Known: {', '.join(CHECKS)}")
     parser.add_argument("--page", help="with --check: only this crawled URL")
-    parser.add_argument("--run", type=Path, help="with --check: this run folder instead of the latest")
+    parser.add_argument("--run", type=Path, help="with --check or --ai-only: this run folder instead of the latest")
+    parser.add_argument("--no-ai", action="store_true", help="skip the AI stage (no LLM calls)")
+    parser.add_argument("--ai-only", action="store_true",
+                        help="run the AI stage again on the latest saved run, without crawling")
     args = parser.parse_args(argv)
     if args.check:
         names = [c.strip() for c in args.check.split(",") if c.strip()]
         return check_saved_run(args.url, names, args.page, args.runs_dir, args.run)
+    if args.ai_only:
+        return rerun_ai(args.url, args.runs_dir, args.run)
     if args.page or args.run:
-        parser.error("--page and --run go with --check")
-    run(args.url, args.demo, args.runs_dir, args.events, args.quiet)
+        parser.error("--page and --run go with --check or --ai-only")
+    run(args.url, args.demo, args.runs_dir, args.events, args.quiet, use_ai=not args.no_ai)
     return 0
 
 

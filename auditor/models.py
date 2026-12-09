@@ -103,9 +103,12 @@ class RunLog(BaseModel):
     browser_blocked: list[dict[str, str]] = Field(default_factory=list)
     browser_skipped_resources: int = 0
     browser_asset_cache_hits: int = 0  # scripts/stylesheets served from memory instead of re-fetched
-    llm_calls: int = 0
+    llm_model: str | None = None
+    llm_calls: int = 0  # requests sent to the LLM API (retries included); separate from site requests
     llm_cache_hits: int = 0
-    grounding_drops: dict[str, int] = Field(default_factory=dict)
+    llm_tokens: int = 0
+    grounding_checked: dict[str, int] = Field(default_factory=dict)  # quotes checked, per task
+    grounding_drops: dict[str, int] = Field(default_factory=dict)  # quotes that failed, per task
     skipped_agent_fetches: list[dict[str, str]] = Field(default_factory=list)
     llms_txt: dict[str, Any] | None = None
     partial_stages: list[str] = Field(default_factory=list)
