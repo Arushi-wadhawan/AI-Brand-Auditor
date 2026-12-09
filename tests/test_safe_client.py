@@ -56,6 +56,25 @@ def test_own_user_agent_and_override(site, client):
     assert client.get(site + "/echo-ua", user_agent="GPTBot/1.2").text == "GPTBot/1.2"
 
 
+def test_429_is_retried_once_after_retry_after(site, client, httpserver):
+    res = client.get(site + "/rate-limited-once")
+    assert res.status == 200 and res.retried_after_429
+    assert methods_seen(httpserver) == [("GET", "/rate-limited-once")] * 2
+
+
+def test_429_retry_gives_up_after_one_more_try(site, client, httpserver):
+    res = client.get(site + "/always-429")
+    assert res.status == 429 and res.retried_after_429
+    assert len(methods_seen(httpserver)) == 2  # never more than one retry
+
+
+@pytest.mark.parametrize("value,expected", [("3", 3.0), ("999", 10.0), ("-1", 0.0),
+                                             ("Wed, 21 Oct 2026 07:28:00 GMT", 5.0), (None, 5.0)])
+def test_retry_after_parsing(value, expected):
+    from auditor.safe_client import _retry_after_seconds
+    assert _retry_after_seconds(value, 10.0) == expected
+
+
 def test_rate_limit_spaces_requests_to_same_host(site):
     with SafeClient(min_interval=0.4) as slow:
         t0 = time.monotonic()

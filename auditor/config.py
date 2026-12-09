@@ -25,20 +25,22 @@ CRAWLER_USER_AGENT = f"{CRAWLER_TOKEN}/0.1 (read-only site audit; sends GET and 
 MAX_PAGES_FULL = 25
 MAX_PAGES_DEMO = 10
 MAX_CANDIDATE_URLS = 2000
-MAX_CHILD_SITEMAPS = 3
+MAX_CHILD_SITEMAPS = 10  # stores often split products, pages, collections and blogs into separate files
+MAX_SITEMAP_URLS = 20_000
 
 # Politeness: at most one page fetch per second per host.
 MIN_SECONDS_BETWEEN_PAGES = 1.0
 
 # Limits
 HTTP_TIMEOUT_S = 20.0
+RETRY_429_MAX_WAIT_S = 10.0  # on 429, wait Retry-After (default 5 s, capped here) and retry once
 MAX_REDIRECTS = 5
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 MAX_ROBOTS_BYTES = 500 * 1024  # RFC 9309 asks parsers to handle at least 500 KiB
 BROWSER_NAV_TIMEOUT_MS = 30_000
 BROWSER_SETTLE_MS = 5_000  # extra wait for network idle after DOMContentLoaded
 
-# The eight AI user agents the Access checks test (Day 2).
+# The eight AI user agents the Access checks test.
 AI_AGENTS = [
     "GPTBot",
     "OAI-SearchBot",
@@ -49,6 +51,40 @@ AI_AGENTS = [
     "Google-Extended",
     "CCBot",
 ]
+
+# What each agent is used for. Blocking a search or user-request agent stops the
+# brand being found or quoted in answers (severity 3); blocking a training agent is
+# often a deliberate opt-out and only affects what future models learn (severity 2).
+AGENT_PURPOSE = {
+    "GPTBot": "training",
+    "OAI-SearchBot": "search",
+    "ChatGPT-User": "user_request",
+    "ClaudeBot": "training",
+    "Claude-SearchBot": "search",
+    "PerplexityBot": "search",
+    "Google-Extended": "training",  # also governs Gemini grounding; Google crawls as Googlebot
+    "CCBot": "training",
+}
+
+# User-agent strings sent by fetch_as_agent. Firewall and CDN rules match the product
+# token (e.g. "GPTBot"); the rest follows the style each vendor publishes.
+AGENT_USER_AGENTS = {
+    "GPTBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.3; +https://openai.com/gptbot)",
+    "OAI-SearchBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot",
+    "ChatGPT-User": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+    "ClaudeBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+    "Claude-SearchBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +https://www.anthropic.com)",
+    "PerplexityBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+    "CCBot": "CCBot/2.0 (https://commoncrawl.org/faq/)",
+}
+# Tokens that exist only in robots.txt: no crawler sends them as a user agent, so
+# fetching as them would test nothing.
+ROBOTS_ONLY_TOKENS = {"Google-Extended"}
+
+# Access check thresholds
+JS_TEXT_COVERAGE_MIN = 0.30  # spec: finding when raw HTML holds under 30% of rendered text
+JS_MIN_RENDERED_WORDS = 50  # pages with less rendered text are too small to judge
+MAX_AGENT_KEY_PAGES = 3
 
 # LLM (Day 4)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")

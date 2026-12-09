@@ -8,6 +8,8 @@ WebSockets are closed on open, downloads are refused.
 
 Images, media and fonts are not downloaded (decision: they are not needed for
 text and cut load on the site); image alt text still comes from the DOM.
+Scripts and stylesheets are fetched once per audit and served from memory after
+that, so rendering 25 pages does not download the same files 25 times.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ from auditor import config
 from auditor.safe_client import ALLOWED_METHODS
 
 SKIPPED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
+CACHEABLE_RESOURCE_TYPES = frozenset({"script", "stylesheet"})
+MAX_CACHED_ASSET_BYTES = 5 * 1024 * 1024
 
 _TEXT_JS = "() => document.body ? document.body.innerText : ''"
 _ALTS_JS = """() => Array.from(document.images).slice(0, 300)
@@ -73,6 +77,8 @@ class LockedBrowser:
         self._counts: Counter[tuple[str, str]] = Counter()
         self.blocked: list[dict[str, str]] = []
         self.skipped_resources = 0
+        self.asset_cache_hits = 0
+        self._asset_cache: dict[str, tuple[int, dict[str, str], bytes]] = {}
         self._pw = None
         self._browser = None
 
@@ -121,8 +127,38 @@ class LockedBrowser:
             self.skipped_resources += 1
             route.abort("blockedbyclient")
             return
+        if method == "GET" and req.resource_type in CACHEABLE_RESOURCE_TYPES:
+            self._serve_asset(route)
+            return
         self._counts[(urlsplit(req.url).netloc.lower(), method)] += 1
         route.continue_()
+
+    def _serve_asset(self, route: Route) -> None:
+        """Scripts and stylesheets: fetch once per audit, then serve from memory.
+
+        Every page gets a fresh context (no cookies or storage), so without this the
+        browser would download the same files again for each page.
+        """
+        url = route.request.url
+        cached = self._asset_cache.get(url)
+        if cached is not None:
+            self.asset_cache_hits += 1
+            status, headers, body = cached
+            route.fulfill(status=status, headers=headers, body=body)
+            return
+        self._counts[(urlsplit(url).netloc.lower(), "GET")] += 1
+        try:
+            resp = route.fetch()
+            body = resp.body()
+        except PlaywrightError:
+            route.abort("failed")
+            return
+        # The body is already decoded, so encoding and length headers no longer apply.
+        headers = {k: v for k, v in resp.headers.items()
+                   if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}
+        if resp.status == 200 and len(body) <= MAX_CACHED_ASSET_BYTES:
+            self._asset_cache[url] = (resp.status, headers, body)
+        route.fulfill(status=resp.status, headers=headers, body=body)
 
     # Rendering ------------------------------------------------------------
     def render(self, url: str) -> RenderResult:

@@ -71,9 +71,10 @@ class Robots:
     5xx or no response (unreachable) disallow everything.
     """
 
-    def __init__(self, text: str | None, status: int | None, url: str = ""):
+    def __init__(self, text: str | None, status: int | None, url: str = "", fetched_at: str | None = None):
         self.url = url
         self.status = status
+        self.fetched_at = fetched_at
         self.text = (text or "")[: config.MAX_ROBOTS_BYTES]
         self.groups: list[Group] = []
         self.sitemaps: list[str] = []
@@ -148,6 +149,10 @@ class Robots:
                 best = rule
         return (True if best is None else best.allow), best, matched
 
+    @classmethod
+    def from_summary(cls, s: dict) -> "Robots":
+        return cls(s.get("text"), s.get("status"), s.get("url", ""), s.get("fetched_at"))
+
     def can_fetch(self, token: str, url: str) -> bool:
         return self.decide(token, url)[0]
 
@@ -155,6 +160,7 @@ class Robots:
         return {
             "url": self.url,
             "status": self.status,
+            "fetched_at": self.fetched_at,
             "mode": self.mode,
             "sitemaps": self.sitemaps,
             "declared_agents": sorted(self.declared_agents),

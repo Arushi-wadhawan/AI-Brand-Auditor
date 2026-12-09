@@ -10,6 +10,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
+import re
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -27,7 +28,14 @@ from auditor.safe_client import FetchResult, SafeClient, TooManyRedirects, host_
 EventSink = Callable[[dict], None]
 
 _TYPE_PRIORITY = ["product", "pricing", "about", "faq", "category", "blog", "other"]
-_MAX_SITEMAP_URLS = 1000
+_MAX_SITEMAP_URLS = config.MAX_SITEMAP_URLS
+# Search, cart and account pages are not content an assistant would cite, and sites
+# often rate-limit them.
+_UTILITY_PATH = re.compile(
+    r"(^|/)(search|cart|basket|checkout|account|my-account|login|log-in|signin|sign-in|logout|"
+    r"register|signup|sign-up|wishlist|password|orders?)(/|\.html?$|$)",
+    re.I,
+)
 _MAX_GZIP_BYTES = 20 * 1024 * 1024
 
 
@@ -40,6 +48,7 @@ class CrawlResult:
     sitemap: dict
     skipped: list[dict[str, str]] = field(default_factory=list)
     candidates_seen: int = 0
+    sitemap_urls: list[str] = field(default_factory=list)
 
 
 def now_iso() -> str:
@@ -65,8 +74,8 @@ def fetch_robots(client: SafeClient, origin: str) -> Robots:
     try:
         res = client.get(url)
     except Exception:  # network error: RFC 9309 treats the site as unreachable
-        return Robots(None, None, url)
-    return Robots(res.text, res.status, url)
+        return Robots(None, None, url, now_iso())
+    return Robots(res.text, res.status, url, now_iso())
 
 
 def _xml_root(res: FetchResult):
@@ -84,7 +93,8 @@ def _locs(root) -> list[str]:
 
 def fetch_sitemap_urls(client: SafeClient, origin: str, robots: Robots) -> tuple[list[str], dict]:
     """Page URLs from robots.txt Sitemap lines, else /sitemap.xml. Follows a sitemap index a little way."""
-    info: dict = {"sources": [], "found": False, "url_count": 0, "errors": [], "children_read": 0}
+    info: dict = {"sources": [], "found": False, "url_count": 0, "errors": [], "children_read": 0,
+                  "complete": True, "fetched_at": now_iso()}
     queue = list(OrderedDict.fromkeys(robots.sitemaps or [origin + "/sitemap.xml"]))
     pages: list[str] = []
     children = 0
@@ -117,8 +127,12 @@ def fetch_sitemap_urls(client: SafeClient, origin: str, robots: Robots) -> tuple
                 if children < config.MAX_CHILD_SITEMAPS:
                     queue.append(child)
                     children += 1
+                else:
+                    info["complete"] = False  # child sitemaps left unread
         else:
             pages.extend(locs)
+    if queue or len(pages) >= _MAX_SITEMAP_URLS:
+        info["complete"] = False
     info["children_read"] = children
     pages = list(OrderedDict.fromkeys(pages))[:_MAX_SITEMAP_URLS]
     info["url_count"] = len(pages)
@@ -137,18 +151,27 @@ def select_pages(
     """
     skipped: list[dict[str, str]] = []
     seen: OrderedDict[str, list[str]] = OrderedDict()
+    rejected: set[str] = set()  # each skipped URL is reported once
     for url, via in candidates:
         if not html_text.looks_like_page(url) or not html_text.same_site(url, home):
             continue
         url = html_text.normalise_url(url)
+        if url in rejected:
+            continue
         if url in seen:
             if via not in seen[url]:
                 seen[url].append(via)
             continue
         if len(seen) >= config.MAX_CANDIDATE_URLS:
             break
-        if not robots.can_fetch(config.CRAWLER_TOKEN, url):
-            skipped.append({"url": url, "reason": "disallowed by robots.txt for our crawler"})
+        reason = None
+        if _UTILITY_PATH.search(urlsplit(url).path):
+            reason = "utility page (search, cart or account), not content"
+        elif not robots.can_fetch(config.CRAWLER_TOKEN, url):
+            reason = "disallowed by robots.txt for our crawler"
+        if reason:
+            rejected.add(url)
+            skipped.append({"url": url, "reason": reason})
             continue
         seen[url] = [via]
 
@@ -230,7 +253,7 @@ def _type_page(page: Page) -> None:
     html = page.rendered_html or page.raw_html
     page.page_type = page_types.classify(
         page.final_url,
-        page.jsonld_types,
+        html_text.jsonld_main_types(objects),
         html_text.meta_content(html, "og:type") if html else None,
         [t for _, t in html_text.headings(html)[:5]] if html else None,
     )
@@ -313,7 +336,8 @@ def crawl(
         emit({"stage": "crawl", "pages_fetched": len(pages),
               "message": f"{page.status} {page.page_type:<8} {page.final_url}"})
 
-    return CrawlResult(start_url, origin, pages, robots, sitemap_info, skipped, candidates_seen=len(candidates))
+    return CrawlResult(start_url, origin, pages, robots, sitemap_info, skipped,
+                       candidates_seen=len(candidates), sitemap_urls=sitemap_urls)
 
 
 def _safe_get(client: SafeClient, url: str) -> tuple[FetchResult | None, str | None]:

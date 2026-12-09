@@ -50,6 +50,17 @@ def test_faq_markup_does_not_override_url():
     assert classify(B + "/en/landing/gift-guide.html", ["FAQPage"]) == "faq"
 
 
+def test_page_typed_from_top_level_jsonld_only():
+    from auditor.html_text import jsonld_main_types
+
+    paywalled_article = [{"@type": "NewsArticle", "headline": "x",
+                          "isPartOf": {"@type": ["CreativeWork", "Product"], "name": "Subscription"}}]
+    assert jsonld_main_types(paywalled_article) == ["NewsArticle"]
+    assert classify(B + "/film/2026/dec/09/review", jsonld_main_types(paywalled_article)) == "blog"
+    graph = [{"@context": "https://schema.org", "@graph": [{"@type": "WebPage"}, {"@type": "Product"}]}]
+    assert jsonld_main_types(graph) == ["WebPage", "Product"]
+
+
 def test_og_type_and_headings_fallbacks():
     assert classify(B + "/x", [], "product") == "product"
     assert classify(B + "/x", [], None, ["Frequently asked questions"]) == "faq"

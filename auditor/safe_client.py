@@ -24,6 +24,7 @@ from auditor import config
 
 ALLOWED_METHODS = frozenset({"GET", "HEAD"})
 REDIRECT_CODES = frozenset({301, 302, 303, 307, 308})
+DEFAULT_RETRY_AFTER_S = 5.0
 
 
 class ReadOnlyViolation(RuntimeError):
@@ -72,6 +73,7 @@ class FetchResult:
     redirects: list[str]
     truncated: bool
     elapsed_s: float
+    retried_after_429: bool = False
 
     @property
     def content_type(self) -> str:
@@ -97,8 +99,10 @@ class SafeClient:
         max_redirects: int = config.MAX_REDIRECTS,
         max_bytes: int = config.MAX_RESPONSE_BYTES,
         limiter: RateLimiter | None = None,
+        retry_429_max_wait: float = config.RETRY_429_MAX_WAIT_S,
     ):
         self.user_agent = user_agent
+        self.retry_429_max_wait = retry_429_max_wait
         self.max_redirects = max_redirects
         self.max_bytes = max_bytes
         self.limiter = limiter or RateLimiter(min_interval)
@@ -131,6 +135,15 @@ class SafeClient:
         hdrs = dict(headers or {})
         if user_agent:
             hdrs["User-Agent"] = user_agent
+        result = self._request_once(method, url, hdrs)
+        if result.status == 429 and self.retry_429_max_wait > 0:
+            # Polite retry: wait as long as the site asks (capped), then try once more.
+            time.sleep(_retry_after_seconds(result.headers.get("retry-after"), self.retry_429_max_wait))
+            result = self._request_once(method, url, hdrs)
+            result.retried_after_429 = True
+        return result
+
+    def _request_once(self, method: str, url: str, hdrs: dict[str, str]) -> FetchResult:
         start = time.monotonic()
         redirects: list[str] = []
         current = url
@@ -189,6 +202,15 @@ class SafeClient:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+
+def _retry_after_seconds(value: str | None, cap: float) -> float:
+    """Seconds from a Retry-After header (seconds form only; dates and junk use the default)."""
+    try:
+        wait = float(value) if value is not None else DEFAULT_RETRY_AFTER_S
+    except ValueError:
+        wait = DEFAULT_RETRY_AFTER_S
+    return max(0.0, min(wait, cap))
 
 
 def _decode(content: bytes, declared: str | None) -> str:

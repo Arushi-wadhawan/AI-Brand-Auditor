@@ -55,6 +55,19 @@ def test_crawl_fixture_site(site, client, browser, httpserver, tmp_path):
     gone = by_path["/old-page"]
     assert gone.status == 404 and gone.rendered_text is None
 
+    # Utility pages are skipped; each skipped URL is reported once
+    assert "/search" not in by_path and "/cart" not in by_path
+    reasons = {s["url"].replace(site, ""): s["reason"] for s in result.skipped}
+    assert reasons["/search?q=kettle"].startswith("utility page")
+    assert reasons["/cart"].startswith("utility page")
+    assert [s["url"] for s in result.skipped].count(site + "/private/secret") == 1
+    assert not any(p in ("/search", "/cart") for _, p in methods_seen(httpserver))
+
+    # Shared scripts and stylesheets are fetched once for the whole crawl, not once per page
+    fetched = [p for _, p in methods_seen(httpserver)]
+    assert fetched.count("/static/site.js") == 1 and fetched.count("/static/site.css") == 1
+    assert browser.asset_cache_hits >= 4  # served from memory for the other pages
+
     # A second URL for the home page is not crawled again
     assert "/en" not in by_path
     assert any(s["url"].endswith("/en") and "home page" in s["reason"] for s in result.skipped)

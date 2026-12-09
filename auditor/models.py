@@ -102,6 +102,7 @@ class RunLog(BaseModel):
     # Requests a page tried to make with another method; aborted before sending.
     browser_blocked: list[dict[str, str]] = Field(default_factory=list)
     browser_skipped_resources: int = 0
+    browser_asset_cache_hits: int = 0  # scripts/stylesheets served from memory instead of re-fetched
     llm_calls: int = 0
     llm_cache_hits: int = 0
     grounding_drops: dict[str, int] = Field(default_factory=dict)

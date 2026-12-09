@@ -80,7 +80,32 @@ def extract_jsonld(html: str) -> tuple[list[Any], list[str]]:
     return objects, errors
 
 
+def jsonld_main_types(objects: list[Any]) -> list[str]:
+    """@type of the top-level items (and @graph items): what the page itself is.
+
+    Nested types describe something else: an article's paywall markup says
+    isPartOf {"@type": ["CreativeWork", "Product"]}, which does not make it a product page.
+    """
+    found: list[str] = []
+
+    def add(node: Any) -> None:
+        if isinstance(node, list):
+            for item in node:
+                add(item)
+        elif isinstance(node, dict):
+            if "@graph" in node:
+                add(node["@graph"])
+            t = node.get("@type")
+            for v in t if isinstance(t, list) else [t]:
+                if isinstance(v, str) and v not in found:
+                    found.append(v)
+
+    add(objects)
+    return found
+
+
 def jsonld_types(objects: list[Any]) -> list[str]:
+    """Every @type at any depth (Offer, Rating, Person ...)."""
     found: list[str] = []
 
     def walk(node: Any) -> None:

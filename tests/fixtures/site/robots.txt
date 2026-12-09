@@ -2,7 +2,12 @@ User-agent: *
 Disallow: /private/
 Disallow: /*?session=
 
+# Planted fault: training crawler blocked from the whole site
 User-agent: GPTBot
 Disallow: /
+
+# Planted fault: crawler blocked from product pages only
+User-agent: CCBot
+Disallow: /products/
 
 Sitemap: {{BASE}}/sitemap.xml
