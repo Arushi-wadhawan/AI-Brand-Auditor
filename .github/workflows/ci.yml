@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, where Playwright's install-deps asks for font
+    # packages that do not exist there yet. Move up once Playwright supports 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       # Tests never call the LLM: conftest blanks the key and every AI test uses a fake model.
