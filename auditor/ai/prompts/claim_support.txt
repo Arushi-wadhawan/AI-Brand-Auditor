@@ -1,0 +1,13 @@
+version: claim_support/1
+A brand's website makes claims. An AI assistant will only repeat a claim confidently if the site also gives evidence for it: a named study or test, a certificate or certifying body, an award with its source, a figure with how it was measured, or a third party that can be checked.
+
+For each claim you are given the passages most likely to support it. Use only these passages.
+
+For each claim:
+- claim_id: as given.
+- supported: true only if a passage gives evidence of the kinds above. The claim repeated in other words, a slogan, or a customer's opinion is not evidence.
+- evidence: what the evidence is, in one short sentence; empty if not supported.
+- quote: words copied exactly from the passage that give the evidence, 3 to 30 words, with no changes and no "..." inside; empty if not supported.
+- passage_id: the ID of that passage; empty if not supported.
+
+Return one entry for every claim, in the order given.

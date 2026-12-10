@@ -143,6 +143,17 @@ def test_too_short_quote_is_dropped():
     assert g.drops[0].reason == "quote too short to verify"
 
 
+def test_hyphen_look_alikes_match_a_plain_hyphen():
+    g = Grounder.of([Passage(id="p-0-1", url="u", page_index=0, text="An instant best-seller, third-party verified.")])
+    assert g.verify("t", "an instant best‑seller, third‐party verified", "p-0-1")
+
+
+def test_findings_quote_the_page_not_the_model():
+    g = Grounder.of([Passage(id="p-0-1", url="u", page_index=0, text="It is an  instant best-seller, sold widely.")])
+    assert g.page_text("an instant best‑seller", "p-0-1") == "an  instant best-seller"
+    assert g.page_text("not there at all", "p-0-1") == "not there at all"
+
+
 def test_normalise():
     assert normalise("‘A’  — B…") == "'a' - b..."
 
@@ -332,6 +343,10 @@ class ScriptedModel:
                 "draft_summary": "Acme Kettles makes electric kettles for home kitchens.",
             }
             return json.dumps(reply), 500
+        if schema_name == "Drafts":  # handoff drafts for the unanswered questions
+            ids = re.findall(r"^- (\w+): ", user, re.M)
+            drafts = [{"question_id": q, "answer": "We [answer for " + q + "].", "missing_facts": [q]} for q in ids]
+            return json.dumps({"drafts": drafts}), 300
         answers = []
         for qid in re.findall(r"^- (\w+): ", user, re.M):
             a = {"question_id": qid, "answered": False, "answer": "", "quote": "", "passage_id": ""}
@@ -354,7 +369,8 @@ def browser():
 def test_ai_stage_drops_and_counts_ungrounded_answers(site, client, browser, tmp_path):
     model = ScriptedModel()
     llm = make_llm(model, tmp_path)
-    audit = pipeline.run_audit(site, 20, "full", client, browser, llm=llm)
+    first_two = ["brand_clarity", "buyer_questions"]  # Day 5's tasks are tested in test_ai_day5.py
+    audit = pipeline.run_audit(site, 20, "full", client, browser, llm=llm, ai_tasks=first_two)
     log = audit.log
     ai = [f for f in audit.findings if f.source == "ai"]
 
@@ -367,15 +383,24 @@ def test_ai_stage_drops_and_counts_ungrounded_answers(site, client, browser, tmp
     assert brand[0].observed["missing"] == ["where"]  # who_for was dropped, not reported missing
     assert set(brand[0].observed["stated"]) == {"what"} and brand[0].severity == 2
     assert brand[0].finding_type == "brand_unclear" and brand[0].prompt_version == "brand_clarity/1"
+    crawled = [p.final_url for p in audit.crawl.pages if p.status == 200]
+    assert brand[0].observed["crawled_pages"] == crawled
+    assert set(brand[0].observed["pages_read"]) <= set(crawled)
+    assert f"of {len(crawled)} crawled pages" in brand[0].evidence and "(p-0-" in brand[0].evidence
 
     unanswered = {f.observed["question_id"] for f in ai if f.check == "buyer_questions"}
     assert len(unanswered) == 10 and not unanswered & {"warranty", "price"}
+    for f in ai:
+        if f.check == "buyer_questions":
+            assert f"None of the {len(crawled)} crawled pages" in f.evidence
+            assert f.observed["crawled_pages"] == crawled
+            assert all(re.search(rf"\({pid}[,)]", f.evidence) or pid in f.evidence for pid in f.observed["passages_read"])
     assert all(f.model == "openai/gpt-oss-120b" and f.url == site + "/" for f in ai)
 
     # IDs are unique across technical and AI findings, numbered per area.
     ids = [f.finding_id for f in audit.findings]
     assert len(ids) == len(set(ids)) and all(re.fullmatch(r"(access|understand|cite)-\d{3}", i) for i in ids)
-    assert log.llm_calls == model.calls == 4  # 1 brand clarity + 3 batches of 4 questions
+    assert log.llm_calls == model.calls == 5  # 1 brand clarity + 3 batches of 4 questions + 1 FAQ drafts call
 
     run_dir = pipeline.save(audit, tmp_path / "runs")
     outputs = json.loads((run_dir / "ai_outputs.json").read_text(encoding="utf-8"))
@@ -385,8 +410,8 @@ def test_ai_stage_drops_and_counts_ungrounded_answers(site, client, browser, tmp
     # Same site again: every reply comes from the cache, so the AI findings are identical.
     again = make_llm(model, tmp_path)
     log2 = RunLog(site=site, start_url=site, mode="full", max_pages=20, started_at=NOW)
-    second = run_ai_stage(audit.crawl.pages, log2, again)
-    assert again.calls == 0 and again.cache_hits == 4 and model.calls == 4
+    second = run_ai_stage(audit.crawl.pages, log2, again, tasks=first_two)
+    assert again.calls == 0 and again.cache_hits == 5 and model.calls == 5
     assert [f.evidence for f in second.findings] == [f.evidence for f in ai]
 
 
@@ -403,8 +428,11 @@ def test_quota_error_marks_the_ai_stage_partial_without_failing(tmp_path):
     result = run_ai_stage(_fixture_pages(), log, llm)
     assert result.findings == []
     assert log.partial_stages[0].startswith("ai:brand_clarity: Groq quota used up")
-    assert log.partial_stages[1].startswith("ai:buyer_questions: not run")
-    assert llm.calls == 1  # buyer questions did not try again on a spent quota
+    assert [s.split(":")[1] for s in log.partial_stages] == [
+        "brand_clarity", "buyer_questions", "fact_consistency", "claim_support"]
+    assert "quota used up" in log.partial_stages[0]
+    assert all(s.split(": ", 1)[1].startswith("not run: Groq quota used up") for s in log.partial_stages[1:])
+    assert llm.calls == 1  # later tasks did not call again on a spent quota
 
 
 def test_quota_running_out_mid_task_keeps_earlier_results(tmp_path):

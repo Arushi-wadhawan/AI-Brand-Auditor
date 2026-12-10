@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Tests never call the LLM: conftest blanks the key and every AI test uses a fake model.
+      # Leaving the key empty here as well means a test that slipped past would fail, not spend quota.
+      GROQ_API_KEY: ""
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Chromium for Playwright
+        run: |
+          python -m playwright install-deps chromium
+          python -m auditor.setup_browser
+
+      - name: Run tests
+        # The only server the tests reach is the local fixture site on 127.0.0.1.
+        run: python -m pytest -q

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from auditor.checks.base import new_finding
 from auditor.models import Finding, Page, Passage
@@ -49,6 +50,29 @@ def ai_finding(task: str, page: Page, evidence: str, observed: dict, *, model: s
     f.prompt_version = prompt_version
     f.passage_id = passage_id
     return f
+
+
+def path_of(url: str) -> str:
+    parts = urlsplit(url)
+    return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+
+
+def read_from(passages: list[Passage]) -> str:
+    """'/ (p-0-1, p-0-2); /pages/our-story (p-2-1)': the passages read, grouped by page."""
+    by_url: dict[str, list[str]] = {}
+    for p in passages:
+        by_url.setdefault(p.url, []).append(p.id)
+    return "; ".join(f"{path_of(u)} ({', '.join(ids)})" for u, ids in by_url.items())
+
+
+def coverage(pages: list[Page], passages: list[Passage]) -> dict[str, Any]:
+    """What the task could have read, for checking a 'not stated' or 'not answered' verdict:
+    the pages read, and every crawled page (an answer may be on a page not crawled)."""
+    return {
+        "pages_read": list(dict.fromkeys(p.url for p in passages)),
+        "passages_read": [p.id for p in passages],
+        "crawled_pages": [p.final_url for p in pages if p.status == 200],
+    }
 
 
 def home_page(pages: list[Page]) -> Page | None:

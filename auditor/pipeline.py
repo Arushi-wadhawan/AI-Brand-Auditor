@@ -1,7 +1,7 @@
 """The audit stages in order. audit.py and the tests both run this.
 
-crawl -> 13 technical checks -> passages and AI tasks (brand clarity, buyer questions).
-Later days add the other AI tasks, recommendations and the handoff.
+crawl -> 13 technical checks -> passages and the four AI tasks.
+Later days add recommendations and the handoff.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ def run_audit(
     browser: LockedBrowser,
     on_event: EventSink | None = None,
     llm: LLM | None = None,
+    ai_tasks: list[str] | None = None,
 ) -> AuditResult:
     """llm=None runs the technical stages only (the tests, and audit.py --no-ai)."""
     emit = on_event or (lambda e: None)
@@ -67,7 +68,7 @@ def run_audit(
 
     ai = None
     if llm is not None:
-        ai = run_ai_stage(result.pages, log, llm, emit)
+        ai = run_ai_stage(result.pages, log, llm, emit, ai_tasks, known_urls=result.sitemap_urls)
         findings = assign_ids(findings + ai.findings)
 
     # Counted last, so the AI-agent fetches and llms.txt are included.

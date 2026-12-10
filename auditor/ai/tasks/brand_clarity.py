@@ -16,7 +16,8 @@ from auditor import config
 from auditor.ai.grounding import Grounder
 from auditor.ai.llm import LLM
 from auditor.ai.passages import PassageIndex
-from auditor.ai.tasks.common import TaskOutput, ai_finding, format_passages, home_page, load_prompt
+from auditor.ai.tasks.common import (TaskOutput, ai_finding, coverage, format_passages, home_page,
+                                     load_prompt, read_from)
 from auditor.models import Page, Passage
 
 TASK = "brand_clarity"
@@ -70,15 +71,16 @@ def select_passages(pages: list[Page], index: PassageIndex, limit: int = config.
     return chosen
 
 
-def run(pages: list[Page], index: PassageIndex, llm: LLM, grounder: Grounder) -> tuple[TaskOutput, str]:
-    """The task output and the business kind (used to pick buyer questions)."""
+def run(pages: list[Page], index: PassageIndex, llm: LLM, grounder: Grounder) -> tuple[TaskOutput, str, str]:
+    """The task output, the business kind (picks the buyer questions) and the brand name
+    (stripped from product names when facts are compared)."""
     version, prompt = load_prompt(TASK)
     out = TaskOutput(TASK, version)
     home = home_page(pages)
     chosen = select_passages(pages, index)
     if home is None or not chosen:
         out.error = "no page text to read"
-        return out, "other"
+        return out, "other", ""
 
     user = "Passages:\n\n" + format_passages(chosen)
     reply: BrandClarity = llm.complete(task=TASK, prompt_version=version, system=prompt, user=user, output=BrandClarity)
@@ -89,12 +91,13 @@ def run(pages: list[Page], index: PassageIndex, llm: LLM, grounder: Grounder) ->
     grounded: dict[str, dict] = {}
     for part in PARTS:
         st: Statement = getattr(reply, part)
-        item = {"part": part, "stated": st.stated, "answer": st.answer, "quote": st.quote, "passage_id": st.passage_id}
+        item = {"part": part, "passages": sorted(shown), "stated": st.stated, "answer": st.answer, "quote": st.quote, "passage_id": st.passage_id}
         if not st.stated:
             missing.append(part)
             item["status"] = "not stated"
         elif grounder.verify(TASK, st.quote, st.passage_id, shown):
-            grounded[part] = {"answer": st.answer, "quote": st.quote, "passage_id": st.passage_id,
+            grounded[part] = {"answer": st.answer, "quote": grounder.page_text(st.quote, st.passage_id),
+                              "passage_id": st.passage_id.strip(),
                               "url": index.by_id[st.passage_id.strip()].url}
             item["status"] = "grounded"
         else:
@@ -103,17 +106,17 @@ def run(pages: list[Page], index: PassageIndex, llm: LLM, grounder: Grounder) ->
 
     if missing:
         words = ", ".join(PART_WORDS[m] for m in missing)
-        ids = ", ".join(p.id for p in chosen)
-        evidence = (f"The home and about pages do not state {words}. "
-                    f"Read {len(chosen)} passages ({ids}); none says it directly.")
+        cov = coverage(pages, chosen)
+        evidence = (f"None of the {len(chosen)} passages read states {words}. "
+                    f"Read from {len(cov['pages_read'])} of {len(cov['crawled_pages'])} crawled pages "
+                    f"(all listed in observed.crawled_pages): {read_from(chosen)}.")
         finding = ai_finding(
             TASK, home, evidence,
             {"missing": missing, "stated": grounded, "brand_name": reply.brand_name,
-             "business_kind": reply.business_kind, "passages_read": [p.id for p in chosen],
-             "draft_summary": reply.draft_summary},
+             "business_kind": reply.business_kind, **cov, "draft_summary": reply.draft_summary},
             model=llm.model, prompt_version=version,
             severity=3 if "what" in missing else 2,
         )
         out.findings.append(finding)
         out.results.append({"finding": True, "missing": missing})
-    return out, reply.business_kind
+    return out, reply.business_kind, reply.brand_name

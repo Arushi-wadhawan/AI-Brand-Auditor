@@ -5,7 +5,8 @@ from. The quote must appear in that passage, word for word, after both sides are
 normalised the same way:
 
 - Unicode NFKC, so look-alike forms (non-breaking spaces, full-width letters) match;
-- curly quotes to straight quotes, en and em dashes to '-', '…' to '...';
+- curly quotes to straight quotes, hyphen look-alikes and en and em dashes to '-'
+  (models often write a non-breaking hyphen where the page has '-'), '…' to '...';
 - whitespace ignored entirely, and case ignored. Pages split words across tags
   (<b>Rs</b>499, <span>Shop</span><span>Men</span>), so the same words can arrive with or
   without a space between them.
@@ -29,7 +30,8 @@ _QUOTES = str.maketrans({
     "‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'",
     "“": '"', "”": '"', "„": '"', "‟": '"', "″": '"',
     "«": '"', "»": '"',
-    "–": "-", "—": "-", "‒": "-", "−": "-",
+    "‐": "-", "‑": "-", "–": "-", "—": "-", "‒": "-", "−": "-",
+    "­": None,  # soft hyphen: invisible on the page
     "…": "...",
 })
 _SPACE = re.compile(r"\s+")
@@ -90,6 +92,24 @@ class Grounder:
         if _compact(q) not in _compact(normalise(passage.text)):
             return "quote not found in the passage"
         return None
+
+    def page_text(self, quote: str, passage_id: str) -> str:
+        """The passage's own words for a verified quote, so evidence shows the page's text,
+        not the model's copy of it. Falls back to the quote if it cannot be located."""
+        passage = self.passages.get((passage_id or "").strip())
+        target = _compact(unwrap(quote))
+        if passage is None or not target:
+            return quote
+        chars: list[str] = []
+        origin: list[int] = []
+        for i, ch in enumerate(passage.text):
+            for c in _compact(normalise(ch)) if not ch.isspace() else "":
+                chars.append(c)
+                origin.append(i)
+        start = "".join(chars).find(target)
+        if start < 0:
+            return quote
+        return passage.text[origin[start] : origin[start + len(target) - 1] + 1]
 
     def drop_counts(self) -> dict[str, int]:
         return dict(Counter(d.task for d in self.drops))

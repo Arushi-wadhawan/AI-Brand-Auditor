@@ -345,6 +345,18 @@ def crawl(
                        candidates_seen=len(candidates), sitemap_urls=sitemap_urls)
 
 
+def fetch_page(url: str, index: int, client: SafeClient, browser: LockedBrowser) -> Page:
+    """One page, fetched and rendered exactly as the crawl does it (used by --recheck)."""
+    raw, err = _safe_get(client, url)
+    page = _build_page(index, url, "start", raw, err)
+    if page.raw_html and page.status is not None and page.status < 400:
+        _render_into(page, browser, client)
+    elif page.status is not None and page.status >= 400:
+        page.notes.append(f"HTTP {page.status}: not rendered")
+    _type_page(page)
+    return page
+
+
 def _safe_get(client: SafeClient, url: str) -> tuple[FetchResult | None, str | None]:
     try:
         return client.get(url), None

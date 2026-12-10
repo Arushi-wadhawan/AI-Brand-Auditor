@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from auditor.crawler import CrawlResult
-from auditor.models import Finding, Page, Passage, RunLog
+from auditor.models import Finding, Page, Passage, Recommendation, RunLog
 
 
 def site_slug(url_or_host: str) -> str:
@@ -48,6 +48,17 @@ def save_findings(run_dir: Path, findings: list[Finding]) -> None:
     _write_json(run_dir / "findings.json", [f.model_dump(mode="json") for f in findings])
 
 
+def save_recommendations(run_dir: Path, recs: list[Recommendation]) -> None:
+    _write_json(run_dir / "recommendations.json", [r.model_dump(mode="json") for r in recs])
+
+
+def load_recommendations(run_dir: Path) -> list[Recommendation]:
+    path = run_dir / "recommendations.json"
+    if not path.exists():
+        return []
+    return [Recommendation.model_validate(d) for d in json.loads(path.read_text(encoding="utf-8"))]
+
+
 def save_passages(run_dir: Path, passages: list[Passage]) -> None:
     _write_json(run_dir / "passages.json", [p.model_dump(mode="json") for p in passages])
 
@@ -61,6 +72,11 @@ def load_passages(run_dir: Path) -> list[Passage]:
 
 def save_ai_outputs(run_dir: Path, data: dict) -> None:
     _write_json(run_dir / "ai_outputs.json", data)
+
+
+def load_ai_outputs(run_dir: Path) -> dict | None:
+    path = run_dir / "ai_outputs.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 def load_findings(run_dir: Path) -> list[Finding]:

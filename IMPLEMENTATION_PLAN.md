@@ -93,13 +93,13 @@ The 12 finding-raising checks plus 4 AI tasks map to 15 types because `facts_in_
 The spec says one `HANDOFF.md` section per finding, but its completeness test and its grouping rule ("add Product structured data to 12 pages" once) work per recommendation.
 
 - One section per recommendation, in priority order. The header lists every finding ID it covers and the affected URLs; evidence is shown for up to three, the rest linked to `findings.json`.
-- Grouping key: `finding_type`, plus `page_type` for types 6–8 and 10, so "Product JSON-LD on product pages" and "Organization JSON-LD on home" stay separate repairs.
-- Reach: 3 if the type is site-wide (1, 2 on the home page, 4 on home, 5, 12) or covers ≥ 50% of crawled pages; 2 if it covers more than one page of a key page type; else 1. Severity of a group is the maximum of its findings.
-- `--recheck` accepts a finding ID (re-runs that check on that URL) or a recommendation ID (re-runs it on all its URLs). It reads the latest run for the site unless `--run` names one, and prints fixed / still present per finding. AI-type rechecks re-run the task with the cache bypassed for that page.
+- Grouping key: `finding_type`, plus `page_type` for types 6, 8 and 10, so "Product JSON-LD on product pages" and "Organization JSON-LD on home" stay separate repairs. Type 7 (titles and headings) is one group: its fix is the same on every page type, and splitting it gave five near-identical low-priority items. Types 1 and 2 also split by what the agent is for (answer agents vs training agents: unblocking training crawlers is a business decision), and type 13 by verified vs unverified (an unverified question asks someone to check a page the crawl missed).
+- Reach: 3 if the type is site-wide (1, 2/3/4 on the home page, 5, 11, 12, verified 13) or covers ≥ 50% of crawled pages; 2 if it covers more than one page of a key page type (home, product, category, pricing, about, faq); else 1. Types 11 (entity details) and verified 13 (a question the site does not answer) are about the brand as a whole, whichever URL the finding is filed under. Severity of a group is the maximum of its findings.
+- `--recheck` accepts a finding ID (re-runs that check on that URL) or a recommendation ID (re-runs it on all its URLs). It reads the latest run for the site unless `--run` names one (the handoff's commands always name it, since finding IDs are per run), and prints fixed / still present / not checked per finding, appending them to `rechecks.jsonl`. It fetches robots.txt again, the sitemap for sitemap findings, and the pages the findings are about (for AI findings also the pages they read and an unverified question's likely pages), plus any `--page` URLs; other pages come from the saved run. AI rechecks go through the cache rather than bypassing it: an unchanged page is the same input and gets the same verdict at no quota, a changed page is a new input.
 - Tests: every recommendation has exactly one section; every finding appears in exactly one section; each section has all five parts.
 
 ### 5.2 Templates: full for the spec's eight, short for the other seven
-The spec lists eight templates; section 4 has fifteen types. Every type gets a file in `handoff/templates/`. A test fails the build if a type in `finding_types.py` has no template, or a template has no type. The LLM fills only the draft slots of types 12 and 13, prefixed "Draft: check the facts before publishing".
+The spec lists eight templates; section 4 has fifteen types. Every type gets a file in `handoff/templates/`. A test fails the build if a type in `finding_types.py` has no template, or a template has no type. The LLM fills only the draft slots of types 12 and 13, prefixed "Draft: check the facts before publishing". Type 12's draft is brand clarity's `draft_summary`; type 13's drafts come from one `faq_drafts` call after buyer questions (verified gaps only, max 12). Drafts cannot be quote-checked (the site lacks the answer), so the prompt requires `[placeholders]` for any fact the passages do not state, and every figure in a draft that no shown passage contains is listed beside it.
 
 ### 5.3 Agent fetches respect robots and compare against a baseline
 - Key pages for this check: home, the first product or pricing page, and about or contact; at most 3.
@@ -127,14 +127,14 @@ Temperature 0 makes repeats likely, not certain. Re-runs of a site give the same
 
 - Cache key: `sha256(model_id + prompt_version + schema_version + input_text)`; stored in `data/cache/` (git-ignored).
 - Changing a prompt means bumping its version, which invalidates only that task.
-- CI uses `tests/fixtures/llm_cache/` (committed) and fails if any test reaches the live API.
+- CI needs no committed LLM cache: every AI test uses a scripted fake model, conftest blanks `GROQ_API_KEY`, and the workflow sets it empty, so a test that reached for the live API would fail instead of spending quota.
 - The README says this in one line.
 
 ### 5.7 Fact consistency compares like with like
 - The LLM extracts `{entity, variant, attribute, value, unit, quote, passage_id}` per page; `variant` is size, colour, plan or `null`. Each fact must pass quote verification.
 - `normalise.py`: entity lower-cased with brand name and punctuation stripped; units converted (ml↔l, g↔kg, cm↔mm↔inch); currency symbols and Rs/INR unified; prices compared without tax wording.
 - Flag only when two facts share entity, variant (both `null` counts as a match) and attribute, and differ: numbers by more than 1%, text after normalisation.
-- Extract 2–3 short pages per call to keep the call count down.
+- Extract from passages that contain a number, product and pricing pages first, about 1,000 words per call and at most 6 calls. Each fact's value must appear in its quote. Only facts from different pages are compared, so a sale price next to the original price is not a conflict. Text values (country of origin, material) conflict only when they share no words.
 
 ### 5.8 LLM model and quota are configuration, with graceful degradation
 - `AUDIT_MODEL` and `GROQ_API_KEY` in `.env`. On Day 4, pick a model in the Groq console that supports JSON mode and note its request and token limits in `config.py`.

@@ -1,0 +1,19 @@
+version: claim_extraction/1
+You find the claims a brand makes about itself or its products that a careful reader, or an AI assistant deciding whether to repeat them, would want backed by evidence:
+- superlatives and rankings ("the best", "India's No. 1", "most comfortable"),
+- statistics and results ("50% less energy", "trusted by 10,000 customers", "lasts 2x longer"),
+- health, safety, scientific or clinical claims ("clinically proven", "dermatologist tested", "kills 99.9% of germs"),
+- environmental claims ("carbon neutral", "plastic free", "made from recycled materials"),
+- certifications, awards and endorsements ("ISO certified", "award-winning", "as seen in").
+
+You are given numbered passages from a brand's website. Use only these passages.
+
+For each claim give:
+- claim: the claim in a few words.
+- kind: superlative, statistic, scientific, environmental, certification or comparative.
+- quote: words copied exactly from the passage that make the claim, 3 to 30 words, with no changes and no "..." inside.
+- passage_id: the ID of that passage.
+
+Rules:
+- Skip plain descriptions ("made of steel", "available in blue"), prices, and opinions quoted from named customers.
+- Prefer claims that could be checked. At most 8 claims, the most important first.

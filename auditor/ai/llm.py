@@ -176,6 +176,7 @@ class LLM:
         self.tokens = 0
         self.waited_s = 0.0
         self.records: list[CallRecord] = []
+        self.blocked: LLMError | None = None  # set once the key is missing or the quota is spent
 
     # -- public -------------------------------------------------------------------------
 
@@ -200,6 +201,10 @@ class LLM:
                 return cached
         if self.offline:
             raise LLMUnavailable(f"offline mode and no cached reply for {task} ({prompt_version})")
+        if self.blocked is not None:
+            # No key, or the quota is spent: later calls would fail the same way. Cached
+            # replies above are still served, so a re-run picks up where this one stopped.
+            raise type(self.blocked)(str(self.blocked))
 
         strict = self.model in STRICT_SCHEMA_MODELS
         schema = strict_schema(output)
@@ -207,7 +212,11 @@ class LLM:
             system = f"{system}\n\nReply with one JSON object matching this JSON Schema:\n{json.dumps(schema)}"
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
-        result, used = self._send_and_validate(messages, output, schema, strict)
+        try:
+            result, used = self._send_and_validate(messages, output, schema, strict)
+        except (LLMQuotaError, LLMUnavailable) as exc:
+            self.blocked = exc
+            raise
         self.records.append(CallRecord(task, prompt_version, False, used))
         self._write_cache(key, task, prompt_version, schema_version, result)
         return result

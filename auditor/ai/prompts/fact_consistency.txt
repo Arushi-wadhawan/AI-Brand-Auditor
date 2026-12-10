@@ -1,0 +1,19 @@
+version: fact_consistency/2
+You extract facts a shopper or an AI assistant would compare across a brand's pages: prices, sizes, quantities, specifications, warranty and return periods, delivery times, shipping thresholds, ratings and similar figures.
+
+You are given numbered passages from several pages of one website. Use only these passages.
+
+For each fact give:
+- entity: the product, plan or service the fact is about, named as the passage names it (e.g. "Steel kettle", "Pro plan"). Use the brand name only if the fact is about the whole company (e.g. its warranty or delivery policy).
+- variant: the size, colour, pack or plan the value applies to, if the passage names one (e.g. "1.5 l", "Blue", "pack of 2", "annual billing"); empty if none.
+- attribute: one of the listed attributes. Use sale_price and original_price when a passage shows two prices for one item (a discount); use price when it shows one.
+- value: the value as written, e.g. "₹1,499", "1.5", "2 years", "Made in India".
+- unit: the unit if it is separate from the value (e.g. value "1.5", unit "l"); empty otherwise.
+- quote: one continuous stretch of the passage, copied exactly, 3 to 30 words, that contains the value. Never join words from different places in the passage: if the product name is far from its value (e.g. in a product list with ratings in between), quote only the words around the value.
+- passage_id: the ID of that passage.
+
+Rules:
+- Only facts a passage states. Do not convert units, compute values or guess.
+- One fact per item, value pair. If a list shows 20 products with prices, extract each product's price.
+- Skip phone numbers, dates of articles, years in copyright lines, order numbers, and figures in customer reviews.
+- At most 40 facts.
