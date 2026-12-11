@@ -54,6 +54,12 @@ def run_audit(
     log.robots = result.robots.summary()
     log.sitemap = result.sitemap
     log.crawl_skipped = result.skipped
+    log.crawl_blocked = result.blocked
+    log.home_redirect = result.home_redirect
+    log.section = result.section
+    log.notes += result.notes
+    if result.blocked:
+        log.partial_stages.append(f"crawl: {result.blocked}; no pages were audited")
 
     ctx = CheckContext(
         origin=result.origin,
@@ -67,7 +73,7 @@ def run_audit(
     findings = run_checks(ctx, on_event=emit)
 
     ai = None
-    if llm is not None:
+    if llm is not None and not result.blocked:
         ai = run_ai_stage(result.pages, log, llm, emit, ai_tasks, known_urls=result.sitemap_urls)
         findings = assign_ids(findings + ai.findings)
 

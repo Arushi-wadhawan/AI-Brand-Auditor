@@ -144,6 +144,9 @@ def render(recs: list[Recommendation], findings: list[Finding], pages: list[Page
         if p.status == 200:
             pages_by_url.setdefault(html_text.normalise_url(p.final_url).rstrip("/"), p)
             pages_by_url.setdefault(html_text.normalise_url(p.url).rstrip("/"), p)
+    home = next((p for p in pages if p.page_type == "home" and p.status == 200), None)
+    if home is not None:  # an audit of /in/en/ has no page at the site's root
+        pages_by_url.setdefault(html_text.normalise_url(origin + "/").rstrip("/"), home)
     faq, brand = _drafts(ai_outputs)
     ctx = FillContext(origin=origin, pages_by_url=pages_by_url,
                       robots=Robots.from_summary(log.robots) if log.robots else None,
@@ -168,6 +171,8 @@ def render(recs: list[Recommendation], findings: list[Finding], pages: list[Page
     if log.partial_stages:
         lines.append("- **Partial:** " + "; ".join(log.partial_stages)
                      + ". Findings from these stages may be missing.")
+    lines += [f"- **Note:** {n}" for n in log.notes
+              if n.startswith(("home page:", "section:", "location:", "error pages:", "rendering:"))]
     agreement = _agreement()
     if agreement:
         rates = [f"{t} {v['rate']:.0%} of {v['labelled']}" for t, v in agreement.get("tasks", agreement).items()
@@ -177,7 +182,10 @@ def render(recs: list[Recommendation], findings: list[Finding], pages: list[Page
     lines += ["", "| # | Priority | Recommendation | Findings |", "|---|---|---|---|"]
     lines += [f"| {r.id} | {r.priority:g} | {r.title} | {len(r.finding_ids)} |" for r in recs]
     lines.append("")
-    if not recs:
+    if log.crawl_blocked:
+        lines.append(f"**Nothing was audited:** {log.crawl_blocked}. This is not a clean result. It also does not show "
+                     "that AI assistants are blocked: the site may treat their crawlers differently from ours.")
+    elif not recs:
         lines.append("No findings: nothing to change.")
     for rec in recs:
         lines.append(section(rec, findings, ctx, log.start_url, run_dir))

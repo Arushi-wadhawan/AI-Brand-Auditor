@@ -316,6 +316,8 @@ def _compare_key(url: str) -> str:
 
 def sitemap(ctx: CheckContext) -> list[Finding]:
     info = ctx.sitemap
+    if info.get("not_read"):
+        return []  # the crawl stopped before the sitemap: nothing is known about it
     sources = info.get("sources", [])
     where = sources[0]["url"] if sources else (ctx.robots.sitemaps or [ctx.origin + "/sitemap.xml"])[0]
     if not info.get("found"):

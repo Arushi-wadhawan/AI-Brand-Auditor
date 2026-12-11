@@ -34,6 +34,7 @@ class Page(BaseModel):
     rendered_text: str | None = None  # None when the page was not rendered
     render_status: int | None = None
     render_error: str | None = None
+    shows_error: str | None = None  # an error screen served with status 200, or a page that did not load
     title: str | None = None
 
     jsonld: list[Any] = Field(default_factory=list)
@@ -116,6 +117,9 @@ class RunLog(BaseModel):
     sitemap: dict[str, Any] = Field(default_factory=dict)
     crawl_skipped: list[dict[str, str]] = Field(default_factory=list)
     page_types: dict[str, int] = Field(default_factory=dict)
+    crawl_blocked: str | None = None  # why nothing could be audited: the site refused or did not answer
+    home_redirect: dict[str, str] | None = None  # {"from", "to"}: the home page sent us to another path
+    section: str = ""  # e.g. "/in/en" when the URL named one country or language section
     notes: list[str] = Field(default_factory=list)
 
     def all_methods_read_only(self) -> bool:

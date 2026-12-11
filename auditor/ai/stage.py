@@ -91,7 +91,9 @@ def run_ai_stage(pages: list[Page], log: RunLog, llm: LLM, emit: Callable[[dict]
             result.outputs.append(drafts)
             _report(drafts, emit)
 
+    log.notes = [n for n in log.notes if not n.startswith("location:")]
     for o in result.outputs:
+        log.notes += [f"location: {r['unverified']}" for r in o.results if r.get("unverified")]
         result.findings += o.findings
         if o.error:
             log.partial_stages.append(f"ai:{o.task}: {o.error}")

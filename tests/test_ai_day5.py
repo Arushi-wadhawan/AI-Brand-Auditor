@@ -297,6 +297,20 @@ def test_export_label_and_agreement(tmp_path, labels_dir, monkeypatch):
     assert data["tasks"]["claim_support"]["rate"] is None
 
 
+def test_export_always_shows_the_evidence(tmp_path, labels_dir):
+    from evals import export
+
+    run = _saved_run(tmp_path / "runs", "a.test", {
+        "buyer_questions": [dict(_bq("price", "grounded"), passages=["p-0-2"])],
+        "brand_clarity": [{"part": "what", "status": "grounded", "stated": True, "answer": "x", "quote": "y",
+                           "passage_id": "p-0-1"}]})  # an older run: shown passages not recorded
+    (run / "passages.json").write_text(json.dumps(
+        [{"id": i, "url": "https://a.test/", "page_index": 0, "text": i} for i in ("p-0-1", "p-0-2")]), encoding="utf-8")
+    items = export.items_for(run)
+    assert [p["id"] for p in items["buyer_questions"][0]["passages"]] == ["p-0-1", "p-0-2"]  # quoted one added
+    assert items["brand_clarity"] == []
+
+
 # -- buyer questions: answers likely on a page that was not crawled -------------------------
 
 from auditor.ai.tasks import buyer_questions as bq  # noqa: E402

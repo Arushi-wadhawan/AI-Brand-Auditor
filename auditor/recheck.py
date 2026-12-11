@@ -34,7 +34,7 @@ from auditor.ai.stage import run_ai_stage
 from auditor.browser import LockedBrowser
 from auditor.checks.base import CheckContext
 from auditor.checks.registry import ALIASES, SITE_CHECKS, run_checks
-from auditor.crawler import fetch_page, fetch_robots, fetch_sitemap_urls, now_iso, origin_of
+from auditor.crawler import fetch_page, fetch_robots, fetch_sitemap_urls, home_of, now_iso, origin_of
 from auditor.finding_types import AI_TASKS
 from auditor.models import Finding, Page
 from auditor.recommend import affected_urls
@@ -133,7 +133,7 @@ def run(run_dir: Path, target: str, client: SafeClient, browser: LockedBrowser, 
     old = resolve(run_dir, target)
     log = store.load_run_log(run_dir)
     origin = origin_of(log.start_url)
-    home = origin + "/"
+    home = home_of(log.start_url)
     pages = store.load_pages(run_dir)
     sitemap_urls_file = run_dir / "sitemap_urls.json"
     sitemap_urls = json.loads(sitemap_urls_file.read_text(encoding="utf-8")) if sitemap_urls_file.exists() else []
@@ -147,7 +147,7 @@ def run(run_dir: Path, target: str, client: SafeClient, browser: LockedBrowser, 
                 for f in old]
     if any(f.check == "sitemap" for f in old):
         emit("reading sitemap")
-        sitemap_urls, sitemap = fetch_sitemap_urls(client, origin, robots)
+        sitemap_urls, sitemap = fetch_sitemap_urls(client, origin, robots, log.section, bool(log.section))
 
     # Fetch the pages that decide each finding, plus the pages the developer names.
     wanted = list(dict.fromkeys(u for f in old for u in pages_to_fetch(f, home)))
@@ -167,6 +167,9 @@ def run(run_dir: Path, target: str, client: SafeClient, browser: LockedBrowser, 
         fresh = fetch_page(url, saved.index if saved else next_index, client, browser)
         if fresh.status is None or fresh.status >= 400:
             unreachable[_norm(url)] = f"could not fetch it now ({fresh.status or '; '.join(fresh.notes)})"
+            continue
+        if fresh.shows_error:
+            unreachable[_norm(url)] = fresh.shows_error
             continue
         if saved is None:
             next_index += 1

@@ -73,7 +73,8 @@ def run(url: str, demo: bool, runs_root: Path, events_file: Path | None = None, 
               "message": f"{len(recs)} recommendations; HANDOFF.md written"})
     if not quiet:
         _print_summary(audit, run_dir)
-        _print_recs(recs, run_dir)
+        if recs or not audit.crawl.blocked:
+            _print_recs(recs, run_dir)
     return run_dir
 
 
@@ -95,6 +96,11 @@ def _print_summary(audit: pipeline.AuditResult, run_dir: Path) -> None:
     print()
     print(f"Pages crawled : {len(result.pages)} (rendered {rendered}); skipped {len(result.skipped)}")
     print(f"Page types    : {dict(types)}")
+    if result.blocked:
+        print(f"\nNOT AUDITED   : {result.blocked}.")
+        print("                This is not a clean result. AI crawlers may be treated differently from ours.")
+        print(f"\nSaved to      : {run_dir}")
+        return
     print("Crawled       : " + ", ".join(_path(p.final_url) for p in result.pages if p.status == 200))
     print(f"robots.txt    : {result.robots.status} ({result.robots.mode}); sitemap found: {result.sitemap.get('found')}")
     llms = log.llms_txt or {}
@@ -107,7 +113,9 @@ def _print_summary(audit: pipeline.AuditResult, run_dir: Path) -> None:
         print(f"  {f.finding_id}  sev {f.severity}  {f.check:<17} {f.evidence[:110]}")
     _print_ai(log)
     if log.notes:
-        print("Notes         : " + " | ".join(log.notes))
+        print("Notes         :")
+        for note in log.notes:
+            print(f"  - {note}")
     print(f"\nSaved to      : {run_dir}")
 
 

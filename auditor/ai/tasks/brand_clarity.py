@@ -71,6 +71,12 @@ def select_passages(pages: list[Page], index: PassageIndex, limit: int = config.
     return chosen
 
 
+def _sent_elsewhere(home: Page) -> bool:
+    from auditor.crawler import home_redirect_of, origin_of
+
+    return home_redirect_of(home, origin_of(home.url)) is not None
+
+
 def run(pages: list[Page], index: PassageIndex, llm: LLM, grounder: Grounder) -> tuple[TaskOutput, str, str]:
     """The task output, the business kind (picks the buyer questions) and the brand name
     (stripped from product names when facts are compared)."""
@@ -100,6 +106,12 @@ def run(pages: list[Page], index: PassageIndex, llm: LLM, grounder: Grounder) ->
                               "passage_id": st.passage_id.strip(),
                               "url": index.by_id[st.passage_id.strip()].url}
             item["status"] = "grounded"
+            if part == "where" and grounded[part]["url"] == home.final_url and _sent_elsewhere(home):
+                # The site may have picked this page from our location, so it can name one city
+                # of many. The quote is real; that it covers the whole brand is not known.
+                item["unverified"] = grounded[part]["unverified"] = (
+                    f'"{st.answer}" comes from {home.final_url}, which the site redirected us to, so it may not '
+                    "cover everywhere the brand operates")
         else:
             item["status"] = "dropped: " + (grounder.drops[-1].reason if grounder.drops else "quote not verified")
         out.results.append(item)

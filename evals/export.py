@@ -13,7 +13,8 @@ What one item is:
 - fact_consistency: one reported conflict, or one extracted fact (conflicts come first)
 - claim_support: one claim and the model's supported / not supported verdict
 
-Items whose quote failed verification are not exported: they never reach a finding.
+Items whose quote failed verification are not exported: they never reach a finding. Nor are
+items from older runs that did not record the passages, as there is nothing to judge them by.
 """
 
 from __future__ import annotations
@@ -54,6 +55,11 @@ def items_for(run_dir: Path) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {t: [] for t in TASKS}
 
     def add(task: str, key: str, question: str, model: dict, shown: list[str]) -> None:
+        cited = model.get("passage_id")
+        if cited and shown and cited not in shown:  # found via another question in the same call
+            shown = [cited, *shown]
+        if not _texts(shown, passages):  # older runs did not record what the model was shown
+            return
         out[task].append({
             "id": f"{site}/{run_dir.name}/{task}/{key}", "site": site, "task": task,
             "prompt_version": prompt_version, "question": question, "model": model,

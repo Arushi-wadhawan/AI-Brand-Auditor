@@ -26,6 +26,7 @@ MAX_PAGES_FULL = 25
 MAX_PAGES_DEMO = 10
 MAX_CANDIDATE_URLS = 2000
 MAX_CHILD_SITEMAPS = 10  # stores often split products, pages, collections and blogs into separate files
+MAX_LISTED_SITEMAPS = 10  # sitemaps named in robots.txt; international sites list hundreds, one set per country
 MAX_SITEMAP_URLS = 20_000
 
 # Politeness: at most one page fetch per second per host.

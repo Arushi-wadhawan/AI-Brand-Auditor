@@ -150,6 +150,7 @@ Temperature 0 makes repeats likely, not certain. Re-runs of a site give the same
 3. `safe_client.py`: wrapper over `httpx.Client` exposing only `get()` and `head()`; a generic `request()` raises `ReadOnlyViolation` for any other method before sending. Redirects followed as GET only. No cookie persistence (fresh jar per request), own user agent, 1 request/second limiter per host, request counter by method.
 4. `browser.py`: new context per page (no stored cookies), `service_workers="block"`, `context.route("**/*")` aborts anything not GET/HEAD and counts it, WebSockets closed on open.
 5. `crawler.py`: fetch `robots.txt` → obey it for our agent → `sitemap.xml` + home-page links → choose up to 25 (10 in demo) same-host pages, at least one of each page type found → raw fetch + rendered fetch → `Page` objects.
+   - Added after real runs: the home page is fetched before the sitemaps, and a site that refuses us stops the crawl with "not audited", never "no findings". At most 10 sitemaps from `robots.txt` are read. A start URL in a country or language section (`/in/en/`) keeps the crawl there. A home page that redirects to a city or region is reported, and a location read from it is unverified. Error screens served with status 200 are left out, or replaced by the HTML as served if that holds the content.
 6. `page_types.py`: rules on URL path, JSON-LD `@type`, and headings; unknown → `other`.
 7. Tests (section 5.5): POST refused; auto-submitting form blocked in the browser; import test.
 
